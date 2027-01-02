@@ -810,6 +810,9 @@ export const fr: Partial<Record<MessageKey, Message>> = {
   "designSystem.searchPanel.fewer": "Moins de filtres",
   "designSystem.searchPanel.more": "Plus de filtres",
   "designSystem.searchPanel.moreCount": "Plus de filtres ({count})",
+  "designSystem.searchPanel.active": "Filtres actifs",
+  "designSystem.searchPanel.scope": "Contenu à afficher",
+  "designSystem.searchPanel.removeFilter": "Retirer le filtre : {filter}",
   "designSystem.featured.badge": "En vedette",
   "designSystem.featured.title": "Sélection de l'équipe FAF",
 
@@ -1091,6 +1094,7 @@ export const fr: Partial<Record<MessageKey, Message>> = {
   "mods.view.nameDescriptionUid": "Nom, description ou UID",
   "mods.view.creator": "Créateur",
   "mods.view.anyCreatorUploader": "Tout créateur ou contributeur",
+  "mods.view.searchByName": "Rechercher par nom de mod",
   "mods.view.reviewScore": "Note",
   "mods.view.type": "Type",
   "mods.view.ranking": "Classement",
@@ -2453,6 +2457,7 @@ export const fr: Partial<Record<MessageKey, Message>> = {
   "replays.vault.pagesAria": "Pages des parties enregistrées en ligne",
   "replays.search.player": "Joueur",
   "replays.search.anyPlayer": "ex. Player1, Player2",
+  "replays.search.playerPlaceholder": "Rechercher par joueur, ex. Player1, Player2",
   "replays.search.map": "Carte",
   "replays.search.anyMap": "Toute carte",
   "replays.search.anyTitle": "Tout titre",
@@ -2559,6 +2564,7 @@ export const fr: Partial<Record<MessageKey, Message>> = {
   "replays.search.playedAfter": "Jouée après",
   "replays.search.playedBefore": "Jouée avant",
   "replays.search.exactPlayer": "Nom de joueur exact",
+  "replays.search.partialPlayer": "Nom de joueur partiel",
   "replays.search.watchableOnly": "Fichiers lisibles uniquement",
 
   "replays.card.played": "Jouée le",

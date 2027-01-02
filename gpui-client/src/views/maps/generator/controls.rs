@@ -275,6 +275,7 @@ pub(super) fn density_slider(
                     disabled,
                     height: CONTROL_HEIGHT,
                     native: false,
+                    framed: false,
                 }),
         )
 }

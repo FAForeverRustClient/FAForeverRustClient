@@ -896,16 +896,26 @@ impl ReplaysView {
 
     /// Keep invalid bounds visible rather than silently dropping them in quick
     /// actions, manual submission, or the debounced search.
-    fn select_advanced_tab(&mut self, tab: search::AdvancedTab, cx: &mut Context<Self>) {
+    fn select_advanced_tab(
+        &mut self,
+        online: bool,
+        tab: search::AdvancedTab,
+        cx: &mut Context<Self>,
+    ) {
         // Presentation only: preserve the entire draft and pending debounce.
-        self.online_form.advanced_tab = tab;
+        self.form_mut(online).advanced_tab = tab;
         cx.notify();
     }
 
     fn ensure_valid_online_search(&mut self, cx: &mut Context<Self>) -> bool {
-        if let Some(tab) = self.online_form.invalid_tab(cx) {
-            self.online_form.advanced = true;
-            self.online_form.advanced_tab = tab;
+        self.ensure_valid_search(true, cx)
+    }
+
+    fn ensure_valid_search(&mut self, online: bool, cx: &mut Context<Self>) -> bool {
+        let form = self.form_mut(online);
+        if let Some(tab) = form.invalid_tab(cx) {
+            form.advanced = true;
+            form.advanced_tab = tab;
             cx.notify();
             return false;
         }
@@ -1089,7 +1099,7 @@ impl ReplaysView {
 
     fn apply_local_search(&mut self, cx: &mut Context<Self>) {
         self.filter_search = None;
-        if !self.local_form.draft_valid(cx) {
+        if !self.ensure_valid_search(false, cx) {
             return;
         }
         self.local_filters = self.local_form.local_filters(cx);
@@ -1332,7 +1342,7 @@ impl Render for ReplaysView {
                 self.local_form
                     .render(&self.core, false, current.as_deref(), window, cx)
             }
-            ReplaysSection::Live => self.live_panel(cx),
+            ReplaysSection::Live => self.live_panel(window, cx),
         };
         let body = self.body(window, cx);
         vault::page(

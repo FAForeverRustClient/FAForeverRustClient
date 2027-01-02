@@ -28,6 +28,7 @@ impl ReplaySlider {
             disabled: false,
             height: px(24.),
             native: true,
+            framed: false,
         }
     }
 }
@@ -43,6 +44,8 @@ pub(crate) struct UiSlider {
     /// web client leaves alone wherever there is one value: a thicker rail and
     /// a solid thumb.
     pub native: bool,
+    /// Lies in a field's box rather than on the panel.
+    pub framed: bool,
 }
 
 impl UiSlider {
@@ -66,6 +69,7 @@ impl RenderOnce for ReplaySlider {
             disabled: false,
             height: px(34.),
             native: false,
+            framed: false,
         }
     }
 }
@@ -75,7 +79,11 @@ impl RenderOnce for UiSlider {
         let colors = tokens(cx).clone();
         let rail = colors.border_strong;
         let fill = colors.accent;
-        let cutout = colors.surface;
+        let cutout = if self.framed {
+            colors.bg
+        } else {
+            colors.surface
+        };
         let native = self.native;
         let state = self.state.read(cx);
         let is_range = state.value().is_range();
@@ -271,45 +279,80 @@ impl RenderOnce for RangeField {
                 &[("low", &format(a)), ("high", &format(b))],
             )),
         };
-        let colors = tokens(cx).clone();
-        let unbounded = readout.is_none();
-        div()
-            .w_full()
-            .min_w_0()
-            .flex()
-            .flex_col()
-            .gap(px(3.))
-            .child(
-                div()
-                    .flex()
-                    .items_baseline()
-                    .justify_between()
-                    .gap(colors.space(2))
-                    .child(crate::views::maps::vault::label(label, cx))
-                    .child(
-                        div()
-                            .flex_none()
-                            .text_size(px(12.))
-                            .font_weight(FontWeight::MEDIUM)
-                            .text_color(if unbounded {
-                                colors.subtle
-                            } else {
-                                colors.text
-                            })
-                            .child(readout.unwrap_or_else(|| t("common.any"))),
-                    ),
-            )
-            .child(
-                div()
-                    .h(px(34.))
-                    .mx(px(4.))
-                    .flex()
-                    .items_center()
-                    .child(ReplaySlider {
-                        state: slider,
-                        label: t(label),
-                        unbounded,
-                    }),
-            )
+        range_box(slider, t(label), readout, None, cx)
     }
+}
+
+/// A slider for two bounds as a field of the filter panel: its name and what
+/// is chosen on one line that never wraps, the track in a box like the inputs
+/// beside it. `hint` stands right after the name.
+pub(crate) fn range_box(
+    slider: Entity<SliderState>,
+    label: String,
+    readout: Option<String>,
+    hint: Option<AnyElement>,
+    cx: &App,
+) -> Div {
+    let colors = tokens(cx);
+    let unbounded = readout.is_none();
+    div()
+        .w_full()
+        .min_w_0()
+        .flex()
+        .flex_col()
+        .gap(px(3.))
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap(colors.space(2))
+                .text_size(px(12.))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .flex()
+                        .items_center()
+                        .gap(px(4.))
+                        .text_color(colors.muted)
+                        .child(div().min_w_0().truncate().child(label.clone()))
+                        .children(hint),
+                )
+                .child(
+                    div()
+                        .flex_none()
+                        .whitespace_nowrap()
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(if unbounded {
+                            colors.subtle
+                        } else {
+                            colors.text
+                        })
+                        .child(readout.unwrap_or_else(|| t("common.any"))),
+                ),
+        )
+        .child(
+            div()
+                .h(crate::views::maps::vault::FIELD_HEIGHT)
+                .px(px(5.))
+                .flex()
+                .items_center()
+                .bg(colors.bg)
+                .border_1()
+                .border_color(if unbounded {
+                    colors.border
+                } else {
+                    colors.border_strong
+                })
+                .rounded(colors.radius("md"))
+                .child(UiSlider {
+                    state: slider,
+                    label,
+                    unbounded,
+                    disabled: false,
+                    height: px(32.),
+                    native: false,
+                    framed: true,
+                }),
+        )
 }

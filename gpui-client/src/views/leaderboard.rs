@@ -559,19 +559,3 @@ fn state_error(id: &'static str, reason: &str, cx: &App) -> Stateful<Div> {
         .child(format::plain_error(reason))
         .when(!detail.is_empty(), |this| this.tooltip(tip(detail)))
 }
-
-/// A caption over a control (`leaderboard-field`).
-fn field(label: String, control: impl IntoElement, cx: &App) -> Div {
-    let colors = tokens(cx);
-    div()
-        .flex()
-        .flex_col()
-        .gap(colors.space(1))
-        .child(
-            div()
-                .text_size(px(11.))
-                .text_color(colors.muted)
-                .child(label),
-        )
-        .child(control)
-}

@@ -842,21 +842,10 @@ fn quick_filters_button(id: &'static str, expanded: bool, active: usize) -> Butt
         "chevronRight"
     };
     crate::controls::button(id)
-        .h(px(34.))
+        .h(crate::views::maps::vault::FIELD_HEIGHT)
         .icon(crate::theme::icon(chevron).size(px(14.)))
         .label(label)
         .aria_expanded(expanded)
-}
-
-fn quick_filters_row(checks: Vec<AnyElement>) -> Div {
-    div()
-        .w_full()
-        .flex()
-        .flex_wrap()
-        .items_center()
-        .gap_x(px(12.))
-        .gap_y(px(4.))
-        .children(checks)
 }
 
 fn actions(gap: Pixels, cancel: Button, confirm: Button) -> Div {

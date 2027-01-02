@@ -20,55 +20,23 @@ use crate::theme::tokens;
 pub(in crate::views) const CONTROL_HEIGHT: Pixels = px(32.);
 /// The search panel's inputs and its submit button (`.search-panel-submit`).
 pub(in crate::views) const FIELD_HEIGHT: Pixels = px(34.);
-/// Matching column starts and wrap points for the main text and select fields.
-pub(in crate::views) const SEARCH_WIDTHS: [f32; 4] = [155., 130., 115., 130.];
 
 /// Text and select controls share spare width and wrap at their usable size.
 /// Keep buttons at their natural width, even when the captions are translated.
+/// The extra width is bounded, so a sparse line keeps related controls close.
 pub(in crate::views) fn track(control: impl IntoElement, basis: f32) -> Div {
-    filter_track(px(basis)).child(control)
-}
-
-/// Each wrapped line distributes spare space independently. Bound the extra
-/// width, including for groups, so a sparse line keeps related controls close.
-pub(in crate::views) fn filter_track(basis: Pixels) -> Div {
     div()
         .flex_grow(1.)
         .flex_shrink(1.)
-        .flex_basis(basis)
+        .flex_basis(px(basis))
         .min_w_0()
-        .max_w(basis + px(192.))
+        .max_w(px(track_limit(basis)))
+        .child(control)
 }
 
-pub(in crate::views) const SLIDER_WIDTH: f32 = 180.;
-
-/// Leave room for the range readout, then give spare width to the text fields.
-pub(in crate::views) fn slider_track(control: impl IntoElement) -> AnyElement {
-    track(control, SLIDER_WIDTH)
-        .flex_grow(0.6)
-        .max_w(px(256.))
-        .into_any_element()
-}
-
-pub(in crate::views) fn search_field(
-    key: &str,
-    control: impl IntoElement,
-    basis: f32,
-    cx: &App,
-) -> AnyElement {
-    track(field(key, control, cx), basis).into_any_element()
-}
-
-pub(in crate::views) fn actions(buttons: Vec<AnyElement>, cx: &App) -> AnyElement {
-    div()
-        .flex()
-        .flex_none()
-        .max_w_full()
-        .flex_wrap()
-        .items_center()
-        .gap(tokens(cx).space(2))
-        .children(buttons)
-        .into_any_element()
+/// The width a track stops growing at.
+pub(in crate::views) fn track_limit(basis: f32) -> f32 {
+    basis + 192.
 }
 
 pub(in crate::views) const MAX_PAGE_INDICATORS: u32 = 9;
@@ -323,59 +291,6 @@ pub(in crate::views) fn source_tab(
         .into_any_element()
 }
 
-pub(in crate::views) fn search_panel(
-    primary: Vec<AnyElement>,
-    secondary: Vec<AnyElement>,
-    advanced: Vec<AnyElement>,
-    cx: &App,
-) -> Div {
-    let theme = tokens(cx);
-    let controls = |children: Vec<AnyElement>, top: bool| {
-        div()
-            .min_w_0()
-            .flex()
-            .flex_wrap()
-            .when(top, |row| row.items_center())
-            .when(!top, |row| row.items_end())
-            .gap(theme.space(2))
-            .children(children)
-    };
-    div()
-        .flex_none()
-        .min_w_0()
-        .flex()
-        .flex_col()
-        .gap(theme.space(3))
-        .p(theme.space(3))
-        .bg(theme.surface)
-        .border_1()
-        .border_color(theme.border)
-        .rounded(theme.radius("lg"))
-        .children((!primary.is_empty()).then(|| controls(primary, true)))
-        .children((!secondary.is_empty()).then(|| controls(secondary, false)))
-        .children((!advanced.is_empty()).then(|| {
-            div()
-                .border_t_1()
-                .border_color(theme.border)
-                .pt(theme.space(3))
-                .flex()
-                .flex_col()
-                .gap(theme.space(3))
-                .children(advanced)
-        }))
-}
-
-/// Share each line between its fields, leaving room for the terrain action.
-pub(in crate::views) fn advanced_row(fields: Vec<AnyElement>, cx: &App) -> Div {
-    div()
-        .flex()
-        .flex_wrap()
-        .items_start()
-        .min_w_0()
-        .gap(tokens(cx).space(3))
-        .children(fields)
-}
-
 pub(in crate::views) fn results_toolbar(cx: &App) -> Div {
     div()
         .flex()
@@ -444,7 +359,7 @@ pub(in crate::views) fn field(key: &str, control: impl IntoElement, cx: &App) ->
         .flex()
         .flex_col()
         .gap(px(3.))
-        .child(label(key, cx))
+        .child(label(key, cx).truncate())
         .child(control)
 }
 
@@ -454,23 +369,6 @@ pub(in crate::views) fn label(key: &str, cx: &App) -> Div {
         .text_color(tokens(cx).muted)
         .text_size(px(12.))
         .child(t(key))
-}
-
-/// Keep the primary emphasis for the submit button.
-pub(in crate::views) fn preset(
-    id: impl Into<ElementId>,
-    key: &'static str,
-    selected: bool,
-) -> Button {
-    use gpui_kit::component::Selectable;
-    button(id, key)
-        .px(px(10.))
-        .selected(selected)
-        .toggled(selected)
-        .when(!selected, |button| button.ghost())
-        .when(selected, |button| {
-            button.raised().font_weight(FontWeight::SEMIBOLD)
-        })
 }
 
 /// A line of state over the results, as the web `StatusNotice`: a failure is

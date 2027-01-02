@@ -11,7 +11,6 @@ use std::cmp::Ordering;
 use std::collections::HashSet;
 use std::rc::Rc;
 
-use crate::checkbox::Checkbox;
 use crate::controls::Button;
 use faf_domain::state::lobby::title_marks_go_adapter;
 use faf_domain::state::settings::{BrowsingPreferencesPatch, CustomGameBrowserPreferencesPatch};
@@ -30,10 +29,12 @@ use gpui_kit::*;
 use crate::core::{Core, HeldChanges, Slice, StateChanged};
 use crate::i18n::{t, t_args};
 use crate::theme::{icon, tokens};
+use crate::views::maps::vault;
+use crate::views::search_bar::{self, SearchBar};
 
 use super::filters;
 use super::maps::{MapIndex, PreviewCache};
-use super::{button, input, quick_filters_button, quick_filters_row, PlayView};
+use super::{button, quick_filters_button, PlayView};
 use model::{
     coop_empty_reason, coop_failure_action, display_scenario_option_label, format_duration,
     format_short_date, is_open_coop_game, joinable_coop_game, plain_error, sort_coop_missions,
@@ -435,14 +436,12 @@ impl CoopView {
         &self,
         selected_mission: Option<i32>,
         compact: bool,
+        window: &Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
-        let gap = tokens(cx).space(2);
-        let surface = tokens(cx).surface;
         let current_sort = self.preferences.sort;
         let sort_menu = crate::controls::button("coop-game-sort")
-            .h(px(34.))
-            .bg(surface)
+            .h(vault::FIELD_HEIGHT)
             .label(t(SORTS
                 .iter()
                 .find(|(sort, _)| *sort == current_sort)
@@ -525,58 +524,29 @@ impl CoopView {
 
         let colors = tokens(cx).clone();
         let active = toggles.iter().filter(|(_, _, checked, _)| *checked).count();
-        let search = div().child(
-            input(&self.search, "lobby.toolbar.searchAria")
-                .text_size(px(13.))
-                .min_h(px(34.))
-                .px(px(10.))
-                .gap(px(8.))
-                .bg(surface)
-                .prefix(icon("search").size(px(15.)).text_color(colors.muted)),
-        );
-        let checks = toggles
+        let checks: Vec<AnyElement> = toggles
             .into_iter()
             .map(|(id, label, checked, change)| {
-                div()
-                    .text_size(px(12.))
-                    .text_color(colors.muted)
-                    .child(
-                        Checkbox::new(SharedString::from(format!("coop-filter-{id}")))
-                            .text_label(cx, t(label))
-                            .checked(checked)
-                            .on_click(cx.listener(move |this, value: &bool, _, cx| {
-                                this.patch_browser(change(*value), cx);
-                            })),
-                    )
-                    .into_any_element()
+                search_bar::quick_toggle(
+                    SharedString::from(format!("coop-filter-{id}")),
+                    t(label),
+                    checked,
+                    cx,
+                )
+                .when(id == "apply", |toggle| {
+                    toggle.tooltip(t("lobby.toolbar.applyFiltersHint"))
+                })
+                .on_click(cx.listener(move |this, value: &bool, _, cx| {
+                    this.patch_browser(change(*value), cx);
+                }))
+                .into_any_element()
             })
-            .collect::<Vec<_>>();
-        let (inline_search, stacked_search) = if compact {
-            (None, Some(search.w_full()))
-        } else {
-            (
-                Some(
-                    search
-                        .flex_grow(1.)
-                        .flex_shrink(1.)
-                        .flex_basis(px(180.))
-                        .min_w(px(140.))
-                        .max_w(px(480.)),
-                ),
-                None,
-            )
-        };
-        let (inline_checks, folded_checks) = if compact {
-            (None, self.quick_filters.then_some(checks))
-        } else {
-            (Some(checks), None)
-        };
-        div()
-            .flex()
-            .flex_wrap()
-            .items_center()
-            .gap(gap)
-            .child(
+            .collect();
+        let clearable = active > 0 || !self.search.read(cx).value().is_empty();
+        // In sight while there is room, folded behind one button once there is
+        // not, as the web toolbar does (issue 604).
+        let mut bar = SearchBar::new()
+            .lead(
                 crate::controls::button("coop-host-game")
                     .primary()
                     .h(px(34.))
@@ -588,18 +558,12 @@ impl CoopView {
                         this.open_host(selected_mission, None, window, cx)
                     })),
             )
-            .children(inline_search)
-            .children(inline_checks.into_iter().flatten())
-            .when(compact, |bar| {
-                bar.child(
-                    quick_filters_button("coop-quick-filters", self.quick_filters, active)
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.quick_filters = !this.quick_filters;
-                            cx.notify();
-                        })),
-                )
-            })
-            .child(
+            .field(
+                // Leaves room for the two buttons beside it in a small window.
+                search_bar::main_field(&self.search, "lobby.toolbar.searchAria", cx)
+                    .flex_basis(px(170.)),
+            )
+            .more(
                 crate::controls::button("coop-manage-filters")
                     .h(px(34.))
                     .px(px(12.))
@@ -610,39 +574,56 @@ impl CoopView {
                             .play
                             .update(cx, |play, cx| play.open_filters(window, cx));
                     })),
-            )
-            .child(sort_menu)
-            .child(
-                div()
-                    .id("coop-view-switch")
-                    .role(Role::Group)
-                    .aria_label(crate::i18n::label("lobby.toolbar.viewAria"))
-                    .flex()
-                    .h(px(34.))
-                    .overflow_hidden()
-                    .bg(colors.surface)
-                    .border_1()
-                    .border_color(colors.border)
-                    .rounded(colors.radius("md"))
-                    .children(
-                        [
-                            (CustomGameView::Tiles, "grid", "lobby.toolbar.tileView"),
-                            (CustomGameView::List, "list", "lobby.toolbar.listView"),
-                        ]
-                        .into_iter()
-                        .enumerate()
-                        .map(|(index, (layout, name, key))| {
-                            let on = tiles == (layout == CustomGameView::Tiles);
-                            div()
-                                .h_full()
-                                .flex()
-                                .when(index > 0, |node| {
-                                    node.border_l_1().border_color(colors.border)
-                                })
-                                .child(
-                                    crate::controls::button(SharedString::from(format!(
-                                        "coop-{key}"
-                                    )))
+            );
+        if compact {
+            bar = bar.filter(
+                quick_filters_button("coop-quick-filters", self.quick_filters, active).on_click(
+                    cx.listener(|this, _, _, cx| {
+                        this.quick_filters = !this.quick_filters;
+                        cx.notify();
+                    }),
+                ),
+            );
+            if self.quick_filters {
+                bar = bar.panel(vec![search_bar::even(checks, cx).into_any_element()]);
+            }
+        } else {
+            bar = checks.into_iter().fold(bar, SearchBar::filter);
+        }
+        bar.clear(
+            search_bar::clear_button("coop-filters-clear", "maps.view.clear", clearable)
+                .on_click(cx.listener(|this, _, window, cx| this.clear_filters(window, cx))),
+        )
+        .end(sort_menu)
+        .end(
+            div()
+                .id("coop-view-switch")
+                .role(Role::Group)
+                .aria_label(crate::i18n::label("lobby.toolbar.viewAria"))
+                .flex()
+                .h(vault::FIELD_HEIGHT)
+                .overflow_hidden()
+                .bg(colors.surface)
+                .border_1()
+                .border_color(colors.border)
+                .rounded(colors.radius("md"))
+                .children(
+                    [
+                        (CustomGameView::Tiles, "grid", "lobby.toolbar.tileView"),
+                        (CustomGameView::List, "list", "lobby.toolbar.listView"),
+                    ]
+                    .into_iter()
+                    .enumerate()
+                    .map(|(index, (layout, name, key))| {
+                        let on = tiles == (layout == CustomGameView::Tiles);
+                        div()
+                            .h_full()
+                            .flex()
+                            .when(index > 0, |node| {
+                                node.border_l_1().border_color(colors.border)
+                            })
+                            .child(
+                                crate::controls::button(SharedString::from(format!("coop-{key}")))
                                     .ghost()
                                     .w(px(34.))
                                     .h_full()
@@ -665,23 +646,20 @@ impl CoopView {
                                             cx,
                                         )
                                     })),
-                                )
-                        }),
-                    ),
-            )
-            .child(
-                crate::controls::button("coop-refresh-catalog")
-                    .w(px(34.))
-                    .h(px(34.))
-                    .icon(icon("refresh").size(px(15.)))
-                    .accessibility_label(crate::i18n::label("lobby.coop.refresh"))
-                    .tooltip(crate::i18n::label("lobby.coop.refresh"))
-                    .on_click(
-                        cx.listener(|this, _, _, cx| this.send(CoopCommand::RefreshCatalog, cx)),
-                    ),
-            )
-            .children(stacked_search)
-            .children(folded_checks.map(quick_filters_row))
+                            )
+                    }),
+                ),
+        )
+        .end(
+            crate::controls::button("coop-refresh-catalog")
+                .w(px(34.))
+                .h(vault::FIELD_HEIGHT)
+                .icon(icon("refresh").size(px(15.)))
+                .accessibility_label(crate::i18n::label("lobby.coop.refresh"))
+                .tooltip(crate::i18n::label("lobby.coop.refresh"))
+                .on_click(cx.listener(|this, _, _, cx| this.send(CoopCommand::RefreshCatalog, cx))),
+        )
+        .render(window, cx)
     }
 
     fn render_games_pane(
@@ -1562,7 +1540,7 @@ impl Render for CoopView {
             .flex_col()
             .gap(colors.space(3))
             .children(catalog_banner)
-            .child(self.toolbar(selected_mission_id, stacked, cx))
+            .child(self.toolbar(selected_mission_id, stacked, window, cx))
             .child(content)
     }
 }

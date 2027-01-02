@@ -844,6 +844,9 @@ export const ru: Partial<Record<MessageKey, Message>> = {
   "designSystem.searchPanel.fewer": "Скрыть фильтры",
   "designSystem.searchPanel.more": "Фильтры",
   "designSystem.searchPanel.moreCount": "Фильтры ({count})",
+  "designSystem.searchPanel.active": "Активные фильтры",
+  "designSystem.searchPanel.scope": "Что показывать",
+  "designSystem.searchPanel.removeFilter": "Убрать фильтр: {filter}",
   "designSystem.featured.badge": "Рекомендуем",
   "designSystem.featured.title": "Подборка команды FAF",
 
@@ -1142,6 +1145,7 @@ export const ru: Partial<Record<MessageKey, Message>> = {
   "mods.view.searchInHint": "По названию: каждое слово запроса должно быть в названии мода. Название, описание и UID: слова также ищутся в описании и UID. Точное совпадение: запрос должен полностью совпасть с названием мода.",
   "mods.view.creator": "Автор",
   "mods.view.anyCreatorUploader": "Имя автора или загрузившего",
+  "mods.view.searchByName": "Поиск по названию мода",
   "mods.view.reviewScore": "Оценка",
   "mods.view.type": "Тип",
   "mods.view.ranking": "Рейтинг",
@@ -2567,6 +2571,7 @@ export const ru: Partial<Record<MessageKey, Message>> = {
   "replays.vault.pagesAria": "Страницы сетевых повторов",
   "replays.search.player": "Игрок",
   "replays.search.anyPlayer": "Например: Player1, Player2",
+  "replays.search.playerPlaceholder": "Поиск по игроку, например: Player1, Player2",
   "replays.search.map": "Карта",
   "replays.search.anyMap": "Любая карта",
   "replays.search.anyTitle": "Любое название",
@@ -2673,6 +2678,7 @@ export const ru: Partial<Record<MessageKey, Message>> = {
   "replays.search.playedAfter": "Сыграна после",
   "replays.search.playedBefore": "Сыграна до",
   "replays.search.exactPlayer": "Точное имя игрока",
+  "replays.search.partialPlayer": "Часть имени игрока",
   "replays.search.watchableOnly": "Только воспроизводимые файлы",
 
   "replays.card.played": "Сыграна",

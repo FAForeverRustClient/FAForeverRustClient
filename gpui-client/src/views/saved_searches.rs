@@ -112,6 +112,8 @@ pub(in crate::views) fn trigger(
     list: &str,
     // The search on screen as Save would store it, to mark the saved one.
     current: Option<&str>,
+    // Without room for its words it is the star alone.
+    worded: bool,
     cx: &App,
 ) -> crate::controls::Button {
     let active = current.and_then(|current| {
@@ -124,7 +126,16 @@ pub(in crate::views) fn trigger(
         })
     });
     let colors = tokens(cx);
-    vault::button_text(id, label(core, list, cx))
+    let label = label(core, list, cx);
+    let button = if worded {
+        vault::button_text(id, label)
+    } else {
+        crate::controls::button(id)
+            .w(vault::FIELD_HEIGHT)
+            .accessibility_label(label)
+    };
+    button
+        .h(vault::FIELD_HEIGHT)
         .icon(icon("star").size(px(15.)))
         .when(active.is_some(), |button| {
             button
