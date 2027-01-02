@@ -79,7 +79,7 @@ pub(super) fn faction_color(id: i32, cx: &App) -> Hsla {
 /// beside a faction's name (the glyphs of
 /// `ui/src/shared/components/FactionIcon.tsx`). An id without an emblem
 /// (random, unknown) gets the faction-coloured dot instead, the same size.
-pub(super) fn faction_mark(id: i32, size: f32, cx: &App) -> AnyElement {
+pub(crate) fn faction_mark(id: i32, size: f32, cx: &App) -> AnyElement {
     const UEF: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 1.5 45 55" fill="currentColor"><path d="M9 34.5 3.4 28.9 9 23.3l5.6 5.6L9 34.5Zm6.7 6.7-5.6-5.6 5.6-5.6 5.6 5.6-5.6 5.6Zm6.7 6.7-5.6-5.6 5.6-5.6 5.6 5.6-5.6 5.6Zm6.7-6.7-5.6-5.6 5.6-5.6 5.6 5.6-5.6 5.6Zm6.7-6.7-5.6-5.6 5.6-5.6 5.6 5.6-5.6 5.6ZM22.4 34.5 10.1 22.3 22.4 10l12.3 12.3-12.3 12.2Z"/></svg>"#;
     const AEON: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 1 47 56" fill="currentColor"><path d="M23.2 28.7c-3.4 0-6.1-4.9-6.1-10.9 0-3.6 1-6.8 2.5-8.8C13.5 11.6 9 20.5 9 31.1h.4c5.3 0 9.7 3.7 10.7 8.7.4-3.4 1.7-5.9 3.1-5.9s2.7 2.5 3.1 5.9c1-5 5.4-8.7 10.7-8.7h.4c0-10.6-4.5-19.5-10.6-22.1 1.5 2 2.5 5.2 2.5 8.8 0 6-2.7 10.9-6.1 10.9Zm0 7.8c-1 0-1.9 2.7-1.9 6.1s.8 6.1 1.9 6.1 1.9-2.7 1.9-6.1-.9-6.1-1.9-6.1Z"/></svg>"#;
     const CYBRAN: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 2.75 25 27" fill="currentColor"><path d="m12.4 14.9-2.5 4.3h5l-2.5-4.3Zm4.3 4.8 6.5 3.7-3.3-5.6-.7.4-1-1.8 1.7-3h-3.5l-1-1.8.8-.4-3.3-5.7v7.5l3.8 6.7Zm-8.2.9L2 24.3h6.5v-.8h2.1l1.8 3 1.7-3h2.1v.8h6.5l-6.5-3.7H8.5Zm3.3-7.6V5.5l-3.2 5.7.7.4-1 1.8H4.8l1.7 3-1 1.8-.8-.4-3.2 5.6L8 19.7l3.8-6.7Z"/></svg>"#;

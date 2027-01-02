@@ -60,6 +60,27 @@ fn installed_folder(name: &str, installed: &[&str]) -> Option<String> {
         .or_else(|| official_map_name(name).map(|_| name.to_owned()))
 }
 
+/// The folder `name` has on this computer, asking for the list of installed
+/// maps when nobody has yet.
+pub(in crate::views) fn local_folder(core: &Entity<Core>, name: &str, cx: &App) -> Option<String> {
+    let (found, unread) = core.read(cx).read(|state| {
+        let installed: Vec<&str> = state
+            .maps
+            .installed
+            .iter()
+            .map(|map| map.folder_name.as_str())
+            .collect();
+        (
+            installed_folder(name, &installed),
+            state.maps.installed_status == MapListStatus::Idle,
+        )
+    });
+    if unread {
+        core.read(cx).dispatch(MapsCommand::LoadInstalled);
+    }
+    found
+}
+
 /// The way into the 3D view from an enlarged map picture, for a map that is
 /// on this computer.
 pub(in crate::views) fn view_button(
@@ -69,22 +90,7 @@ pub(in crate::views) fn view_button(
     title: &str,
     cx: &App,
 ) -> Option<Button> {
-    let (found, unread) = core.read(cx).read(|state| {
-        let installed: Vec<&str> = state
-            .maps
-            .installed
-            .iter()
-            .map(|map| map.folder_name.as_str())
-            .collect();
-        (
-            installed_folder(folder, &installed),
-            state.maps.installed_status == MapListStatus::Idle,
-        )
-    });
-    if unread {
-        core.read(cx).dispatch(MapsCommand::LoadInstalled);
-    }
-    let folder = found?;
+    let folder = local_folder(core, folder, cx)?;
     let core = core.clone();
     let title = title.to_owned();
     Some(

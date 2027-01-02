@@ -96,7 +96,10 @@ pub(super) fn render(
         return picks::render(event, picks, state, d, organiser, cx);
     }
 
-    let mut body = stack(d.colors).children(stop_notice(event, d.colors));
+    let mut body = stack(d.colors)
+        .gap(d.colors.space(4))
+        .children(stop_notice(event, d.colors))
+        .children(own_match(event, state, d, cx));
     if event.competition == Competition::FreeForAll {
         return body.child(ffa::render(event, state, d));
     }
@@ -125,18 +128,25 @@ pub(super) fn render(
                 .role(Role::Navigation)
                 .aria_label(t("tournaments.swiss.divisionNav"))
                 .child(muted(t("tournaments.swiss.divisionNav"), d.colors))
-                .children((1..=divisions).map(|number| {
-                    let ui = d.ui.clone();
-                    button(("swiss-division", number as usize), division_label(number))
-                        .selected(active == number)
-                        .on_click(move |_, _, cx| {
+                .child(crate::views::settings::segmented_control(
+                    "swiss-division",
+                    t("tournaments.swiss.divisionNav"),
+                    (1..=divisions)
+                        .map(|number| (number, division_label(number)))
+                        .collect(),
+                    active,
+                    {
+                        let ui = d.ui.clone();
+                        move |number, _, cx: &mut App| {
                             ui.update(cx, |ui, cx| {
                                 ui.bracket.division = Some(number);
                                 ui.bracket.swiss_round = None;
                                 App::notify(cx, ui.owner.entity_id());
                             })
-                        })
-                })),
+                        }
+                    },
+                    d.colors,
+                )),
         );
         division = Some(active);
     }
@@ -190,7 +200,69 @@ pub(super) fn render(
                 cx,
             ));
     }
-    body.child(swiss::render(own, state, d, organiser, has_playoffs, cx))
+    // Without a tree no wider than two names and a score need.
+    let width = elimination::tree_width(&own.matches, organiser, d.width).unwrap_or(1100.);
+    body.child(swiss::render(
+        own,
+        state,
+        d,
+        organiser,
+        has_playoffs,
+        width,
+        cx,
+    ))
+}
+
+/// The reader's own match above the tree: who it is against, and everything they
+/// can do in it by name. Nobody should have to search a bracket of 64 for it.
+fn own_match(
+    event: &Tourney,
+    state: &TourneyState,
+    d: &DetailContext<'_>,
+    cx: &App,
+) -> Option<Div> {
+    let colors = d.colors;
+    let entry = super::super::next_step::own_match(event)
+        .filter(|entry| event.status == TourneyStatus::Running && entry.entrants.is_empty())?;
+    let (card, tools) = elimination::Card::for_match(event, entry, state, d).split_actions();
+    let about = present::join_facts([
+        overview::result_round_label(event, entry),
+        numbered("tournaments.setup.bestOf", "count", entry.best_of),
+    ]);
+    Some(
+        page_panel(colors)
+            .flex_row()
+            .flex_wrap()
+            .items_center()
+            .gap(colors.space(4))
+            .border_color(colors.border_strong)
+            .child(
+                stack(colors)
+                    .gap(px(2.))
+                    .flex_1()
+                    .min_w(px(180.))
+                    .child(panel_label(
+                        "tourney-own-match",
+                        t("tournaments.bracket.yourMatch"),
+                        colors,
+                    ))
+                    .child(muted(about, colors).text_size(px(12.)))
+                    .children(tools.map(|tools| tools.mt(colors.space(2)))),
+            )
+            .child(card.render(300., colors, cx).flex_none().bg(colors.surface)),
+    )
+}
+
+/// Matches from any part of the event, each round under its name, in the lines a
+/// round has in the bracket.
+pub(super) fn rounds_list(
+    key: String,
+    rounds: Vec<(String, Vec<&TourneyMatch>)>,
+    event: &Tourney,
+    state: &TourneyState,
+    d: &DetailContext<'_>,
+) -> Div {
+    swiss::rounds_list(key, rounds, event, state, d)
 }
 
 pub(super) fn standings(event: &Tourney, state: &TourneyState, d: &DetailContext<'_>) -> Div {
@@ -249,8 +321,12 @@ fn stop_notice(event: &Tourney, colors: &Tokens) -> Option<Div> {
             )
         };
         return Some(
-            panel(colors)
-                .child(heading("bracket-ended", t("tournaments.stop.ended")))
+            page_panel(colors)
+                .child(panel_label(
+                    "bracket-ended",
+                    t("tournaments.stop.ended"),
+                    colors,
+                ))
                 .child(message)
                 .when(finish.target > 0 && finish.alive < finish.target, |p| {
                     p.child(muted(
@@ -267,10 +343,11 @@ fn stop_notice(event: &Tourney, colors: &Tokens) -> Option<Div> {
             .as_ref()
             .filter(|_| event.status == TourneyStatus::Running)
             .map(|survivors| (survivors.alive() - event.stop_at_alive).max(0));
-        panel(colors)
-            .child(heading(
+        page_panel(colors)
+            .child(panel_label(
                 "bracket-ends-early",
                 t("tournaments.stop.endsEarly"),
+                colors,
             ))
             .child(t_count(
                 "tournaments.overview.stopAtLine",

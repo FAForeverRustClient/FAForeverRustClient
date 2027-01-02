@@ -1,6 +1,5 @@
 use faf_domain::state::tourney::{
-    BracketKind, Competition, Currency, Prize, RatingGate, SeriesColour, TourneyCategory,
-    TourneyStatus,
+    BracketKind, Competition, Currency, Prize, RatingGate, SeriesColour, TourneyStatus,
 };
 use gpui_kit::prelude::*;
 use gpui_kit::*;
@@ -8,13 +7,8 @@ use gpui_kit::*;
 use crate::i18n::{language, t, t_args, t_count};
 use crate::theme::Tokens;
 
-pub(super) fn category_key(category: TourneyCategory) -> &'static str {
-    match category {
-        TourneyCategory::Official => "tournaments.list.official",
-        TourneyCategory::Community => "tournaments.list.community",
-    }
-}
-
+/// A stage and its tone. Green is the one thing going on right now; every other
+/// stage is a fact, not a warning, and stays in grey.
 pub(super) fn status(
     status: TourneyStatus,
     abandoned: bool,
@@ -22,16 +16,16 @@ pub(super) fn status(
     colors: &Tokens,
 ) -> (&'static str, Hsla) {
     if abandoned {
-        return ("tournaments.list.abandoned", colors.color("error-text"));
+        return ("tournaments.list.abandoned", colors.muted);
     }
     if upcoming_signup {
         return ("tournaments.status.notOpenYet", colors.subtle);
     }
     match status {
-        TourneyStatus::Signup => ("tournaments.status.signup", colors.color("ok-text")),
-        TourneyStatus::Draft => ("tournaments.status.draft", colors.color("warn-text")),
-        TourneyStatus::Drafted => ("tournaments.status.drafted", colors.color("warn-text")),
-        TourneyStatus::Running => ("tournaments.status.running", colors.color("warn-text")),
+        TourneyStatus::Signup => ("tournaments.status.signup", colors.text),
+        TourneyStatus::Draft => ("tournaments.status.draft", colors.text),
+        TourneyStatus::Drafted => ("tournaments.status.drafted", colors.text),
+        TourneyStatus::Running => ("tournaments.status.running", colors.color("ok-text")),
         TourneyStatus::Finished => ("tournaments.status.finished", colors.subtle),
         TourneyStatus::Unknown => ("tournaments.status.unknown", colors.muted),
     }
@@ -48,7 +42,7 @@ pub(super) fn series_tone(series: SeriesColour, plain: Hsla, colors: &Tokens) ->
     }
 }
 
-pub(super) fn status_dot(label: String, tone: Hsla, running: bool, colors: &Tokens) -> Div {
+pub(super) fn status_dot(label: String, tone: Hsla, running: bool) -> Div {
     div()
         .flex()
         .items_center()
@@ -56,23 +50,31 @@ pub(super) fn status_dot(label: String, tone: Hsla, running: bool, colors: &Toke
         .text_size(px(12.))
         .font_weight(FontWeight::SEMIBOLD)
         .text_color(tone)
-        .child(
-            div()
-                .flex_none()
-                .size(px(7.))
-                .rounded_full()
-                .bg(tone)
-                .when(running, |dot| {
-                    dot.shadow(vec![BoxShadow {
-                        color: colors.warn.opacity(0.25),
-                        offset: point(px(0.), px(0.)),
-                        blur_radius: px(0.),
-                        spread_radius: px(3.),
-                        inset: false,
-                    }])
-                }),
-        )
+        .child(dot(px(7.), tone, running))
         .child(label)
+}
+
+/// A round mark, with a soft ring around it when `ringed`. The ring is a disc
+/// of its own: a shadow's spread keeps the corners of the box it is cast from,
+/// and around a dot this small it came out square.
+pub(super) fn dot(size: Pixels, tone: Hsla, ringed: bool) -> Div {
+    const RING: Pixels = px(3.);
+    div()
+        .relative()
+        .flex_none()
+        .size(size)
+        .when(ringed, |mark| {
+            mark.child(
+                div()
+                    .absolute()
+                    .top(-RING)
+                    .left(-RING)
+                    .size(size + RING * 2.)
+                    .rounded(size)
+                    .bg(tone.opacity(0.25)),
+            )
+        })
+        .child(div().absolute().inset_0().rounded(size / 2.).bg(tone))
 }
 
 pub(super) fn kind(competition: Competition, team_size: i32, bracket: BracketKind) -> String {
@@ -94,7 +96,7 @@ pub(super) fn kind(competition: Competition, team_size: i32, bracket: BracketKin
 }
 
 /// The format as a sentence starts it, "2v2 · single elimination", or
-/// "FFA": the proposal cards' line.
+/// "FFA".
 pub(super) fn format_line(
     competition: Competition,
     team_size: i32,
@@ -181,6 +183,51 @@ pub(super) fn countdown(moment: Option<u32>, now: u32) -> Option<String> {
     } else {
         t_args("duration.minutes", &[("minutes", &minutes)])
     })
+}
+
+/// A countdown to read at a glance: no minutes on anything a day or more away.
+pub(super) fn countdown_short(moment: Option<u32>, now: u32) -> Option<String> {
+    let left = moment?.checked_sub(now)?;
+    if left < 86_400 {
+        return countdown(moment, now);
+    }
+    let days = (left / 86_400).to_string();
+    let hours = ((left / 3_600) % 24).to_string();
+    Some(t_args(
+        "duration.daysHours",
+        &[("days", &days), ("hours", &hours)],
+    ))
+}
+
+/// When something happens, as somebody would say it: "Today, 18:00",
+/// "Sat, Jan 9, 18:00", and the year only when it is not this one.
+pub(super) fn moment(timestamp: Option<u32>, now: u32) -> String {
+    let Some(seconds) = timestamp else {
+        return t("tournaments.noDate");
+    };
+    format!(
+        "{}, {}",
+        day(seconds, now),
+        crate::datetime::time(i64::from(seconds))
+    )
+}
+
+/// The day of [`moment`] alone.
+pub(super) fn day(seconds: u32, now: u32) -> String {
+    use crate::datetime::{
+        day_month, days_from_civil, local, relative_day_word, short_date, weekday_short,
+    };
+    let seconds = i64::from(seconds);
+    let (at, today) = (local(seconds), local(i64::from(now)));
+    let offset = days_from_civil(at.year, at.month, at.day)
+        - days_from_civil(today.year, today.month, today.day);
+    match relative_day_word(offset) {
+        Some(word) => word,
+        None if at.year == today.year => {
+            format!("{}, {}", weekday_short(at.weekday), day_month(seconds))
+        }
+        None => short_date(seconds),
+    }
 }
 
 pub(super) fn prize_text(prize: Prize) -> String {
@@ -404,7 +451,24 @@ pub(super) fn event_days_label(days: &[&str]) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::event_days_label;
+    use super::{countdown_short, event_days_label, moment};
+
+    #[test]
+    fn moments_say_the_day_the_way_people_do() {
+        let _language = crate::i18n::lock_language();
+        crate::i18n::set_language("en");
+        // Friday, 1 January 2027, 12:00 UTC.
+        let now = 1_798_804_800;
+        assert!(moment(Some(now + 3_600), now).starts_with("Today, "));
+        assert!(moment(Some(now + 86_400), now).starts_with("Tomorrow, "));
+        assert!(moment(Some(now + 3 * 86_400), now).starts_with("Mon, Jan 4, "));
+        assert!(moment(Some(now - 2 * 86_400), now).starts_with("Dec 30, 2026, "));
+        assert_eq!(
+            countdown_short(Some(now + 2 * 86_400 + 5 * 3_600), now).as_deref(),
+            Some("2d 5h")
+        );
+        assert_eq!(countdown_short(Some(now), now), None);
+    }
 
     #[test]
     fn day_runs_name_only_what_changes() {

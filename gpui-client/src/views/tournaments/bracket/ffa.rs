@@ -66,11 +66,8 @@ pub(super) fn render(event: &Tourney, state: &TourneyState, d: &DetailContext<'_
                                     .border_b_1()
                                     .border_color(colors.border)
                                     .child(
-                                        heading(
-                                            ("ffa-round", round as usize),
-                                            title.to_uppercase(),
-                                        )
-                                        .text_size(px(11.)),
+                                        heading(("ffa-round", round as usize), title.clone())
+                                            .text_size(px(12.)),
                                     )
                                     .child(
                                         muted(
@@ -180,7 +177,7 @@ fn lobby(
                 .enumerate()
                 .filter_map(|(i, id)| elimination::replay_uid(id).map(|uid| (i + 1, uid)))
                 .collect::<Vec<_>>();
-            elimination::replay_menu(&ids, d.display.streamer, d.core)
+            elimination::replay_menu(&ids, d.display.streamer, d.colors.muted, d.core)
         })
         .flatten()
     {
@@ -394,6 +391,7 @@ impl Render for FfaEditor {
             .child(
                 div()
                     .id("ffa-entrants")
+                    .pr(crate::scrollbars::GUTTER)
                     .overflow_y_scrollbar()
                     .max_h((window.viewport_size().height - px(250.)).max(px(120.)))
                     .child(rows),

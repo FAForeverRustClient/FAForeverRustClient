@@ -8,9 +8,11 @@ mod news;
 mod overview;
 mod players;
 mod proposal;
+mod prose;
 mod rewards;
 mod teams;
 
+use std::collections::HashSet;
 use std::time::Duration;
 
 use crate::controls::Button;
@@ -29,6 +31,7 @@ use shared::display::TourneyDisplay;
 
 pub(super) use bracket::shows_draft;
 pub(super) use maps::lookup as map_lookup;
+pub(super) use overview::result_round_label;
 
 pub(in crate::views::tournaments) struct DetailUi {
     owner: WeakEntity<TournamentsView>,
@@ -43,6 +46,11 @@ pub(in crate::views::tournaments) struct DetailUi {
     pub(in crate::views::tournaments) manage_lists: super::super::manage::Lists,
     pub(super) audit_list: ListState,
     map_grids: maps::Kept,
+    /// The lists and groups the reader has opened, or closed where they start
+    /// open.
+    toggled: HashSet<String>,
+    /// What the window leaves from the top of a section to its own foot.
+    space: Pixels,
     _poll: Task<()>,
     _settings: Subscription,
 }
@@ -170,6 +178,8 @@ impl DetailUi {
             manage_lists: super::super::manage::Lists::default(),
             audit_list: ListState::new(0, ListAlignment::Top, px(150.)),
             map_grids: maps::Kept::default(),
+            toggled: HashSet::new(),
+            space: px(600.),
             _poll: poll,
             _settings: settings,
         }
@@ -181,9 +191,156 @@ pub(super) struct DetailContext<'a> {
     pub(super) core: &'a Entity<Core>,
     pub(super) display: &'a TourneyDisplay,
     pub(super) ui: &'a Entity<DetailUi>,
+    /// The room this section has from edge to edge.
+    pub(super) width: Pixels,
     pub(super) narrow: bool,
     pub(super) narrow_rules: bool,
     pub(super) colors: &'a Tokens,
+}
+
+impl DetailContext<'_> {
+    /// How many `height` tall rows of `bar_rows` fit under each other in what the window has
+    /// left for the section, with `taken` of it gone to other things and the
+    /// rest shared by `lists`. Only what would not fit has to be opened.
+    fn rows(&self, height: f32, taken: f32, lists: usize, cx: &App) -> usize {
+        let room = f32::from(self.ui.read(cx).space) / lists as f32 - taken;
+        ((room / height).floor().max(0.) as usize).max(5)
+    }
+
+    fn toggled(&self, key: &str, cx: &App) -> bool {
+        self.ui.read(cx).toggled.contains(key)
+    }
+
+    fn toggle(&self, key: &str) -> impl Fn(&ClickEvent, &mut Window, &mut App) + 'static {
+        let ui = self.ui.clone();
+        let key = key.to_owned();
+        move |_, _, cx| {
+            ui.update(cx, |ui, cx| {
+                if !ui.toggled.remove(&key) {
+                    ui.toggled.insert(key.clone());
+                }
+                App::notify(cx, ui.owner.entity_id());
+            })
+        }
+    }
+
+    /// The line under a list that opens the rows it holds back. `None` when
+    /// there are none.
+    fn more(&self, key: &str, hidden: usize, open: bool) -> Option<Button> {
+        use gpui_kit::component::button::ButtonVariants;
+        (hidden > 0).then(|| {
+            let label = if open {
+                t("tournaments.showLess")
+            } else {
+                crate::i18n::t_args("tournaments.showMore", &[("count", &hidden.to_string())])
+            };
+            crate::controls::button(SharedString::from(format!("{key}-more")))
+                .ghost()
+                .w_full()
+                .h(px(30.))
+                .text_size(px(12.))
+                .text_color(self.colors.muted)
+                .icon(
+                    crate::theme::icon(if open { "chevronUp" } else { "chevronDown" })
+                        .size(px(14.)),
+                )
+                .label(label)
+                .on_click(self.toggle(key))
+        })
+    }
+}
+
+/// The height of a line of `bar_rows`.
+const BAR_ROW: f32 = 34.;
+/// The same with a map's picture in it.
+const MAP_ROW: f32 = 56.;
+
+/// A line of `bar_rows`: the map's picture if it is about one, the name and the
+/// amount.
+type BarRow = (Option<Div>, String, usize);
+
+/// Named amounts from the largest down, each with a bar that shows it against
+/// the first. Past `limit` the rest opens on demand.
+fn bar_rows(
+    key: &'static str,
+    rows: Vec<BarRow>,
+    limit: usize,
+    d: &DetailContext<'_>,
+    cx: &App,
+) -> Div {
+    let colors = d.colors;
+    let open = d.toggled(key, cx);
+    // The button would take the room of the one row it hides.
+    let limit = if rows.len() == limit + 1 {
+        rows.len()
+    } else {
+        limit
+    };
+    let hidden = rows.len().saturating_sub(limit);
+    let shown = if open { rows.len() } else { limit };
+    let most = rows
+        .iter()
+        .map(|(_, _, amount)| *amount)
+        .max()
+        .unwrap_or(0)
+        .max(1);
+    div()
+        .flex()
+        .flex_col()
+        .min_w_0()
+        .children(rows.into_iter().take(shown).enumerate().map(
+            |(index, (picture, name, amount))| {
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(colors.space(3))
+                    .h(px(if picture.is_some() { MAP_ROW } else { BAR_ROW }))
+                    .text_size(px(13.))
+                    .when(index > 0, |row| {
+                        row.border_t_1().border_color(colors.border)
+                    })
+                    .child(
+                        muted((index + 1).to_string(), colors)
+                            .w(px(20.))
+                            .flex_none()
+                            .text_right()
+                            .text_size(px(12.)),
+                    )
+                    .children(picture.map(|picture| picture.size(px(44.))))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .when(amount == 0, |name| name.text_color(colors.muted))
+                            .child(name),
+                    )
+                    .child(
+                        div()
+                            .w(relative(0.34))
+                            .flex_none()
+                            .h(px(6.))
+                            .rounded(px(3.))
+                            .bg(colors.text.opacity(0.07))
+                            .child(
+                                div()
+                                    .h_full()
+                                    .rounded(px(3.))
+                                    .w(relative(amount as f32 / most as f32))
+                                    .bg(colors.accent),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .w(px(44.))
+                            .flex_none()
+                            .text_right()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(amount.to_string()),
+                    )
+            },
+        ))
+        .children(d.more(key, hidden, open))
 }
 
 pub(super) fn render(
@@ -206,10 +363,10 @@ pub(super) fn render(
             Section::Teams => teams::render(event, s, d, organiser, cx),
             Section::Bracket => bracket::render(event, s, d, organiser, cx),
             Section::Standings => bracket::standings(event, s, d),
-            Section::Matches => matches::render(event, d),
-            Section::Vetoes => matches::vetoes(event, d, organiser, cx),
+            Section::Matches => matches::render(event, s, d),
+            Section::Vetoes => matches::vetoes(event, state, d, organiser, cx),
             Section::Maps => maps::render(event, state, d, organiser, cx),
-            Section::Stats => overview::stats(event, d.colors),
+            Section::Stats => overview::stats(event, state, d, cx),
             Section::Chat => div().min_w_0().child(d.ui.read(cx).chat.clone()),
             Section::Log if organiser => audit_log(event, d, cx),
             Section::Manage if organiser => {
@@ -246,13 +403,53 @@ pub(super) fn pin_notice(d: &DetailContext<'_>, cx: &App) -> Option<Div> {
     })
 }
 
-pub(super) fn pinned(id: &str, d: &DetailContext<'_>, cx: &App) -> Option<Div> {
+/// The width of the chat room pinned beside a section.
+pub(super) const PINNED_WIDTH: f32 = 340.;
+
+/// The pinned room takes what is left beside a section of its full width.
+pub(super) fn pinned_width(room: Pixels, widest: Option<f32>) -> Pixels {
+    match widest {
+        Some(widest) => (room - px(widest + 16.)).clamp(px(PINNED_WIDTH), px(760.)),
+        None => px(PINNED_WIDTH),
+    }
+}
+
+/// Keep what the chats and the lists know of the window's height up to date.
+/// `full` is what a section has before the page is scrolled, `shown` what a room
+/// beside it has now.
+pub(super) fn measure(
+    ui: &Entity<DetailUi>,
+    full: Pixels,
+    shown: Pixels,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let near = |a: Pixels, b: Pixels| (a - b).abs() < px(1.);
+    let held = ui.read(cx);
+    if near(held.space, full) && near(held.pinned.read(cx).space(), shown) {
+        return;
+    }
+    let ui = ui.clone();
+    // Measured while drawing, which is no time to ask for the next frame.
+    window.defer(cx, move |_, cx| {
+        ui.update(cx, |ui, cx| {
+            ui.space = full;
+            ui.chat.update(cx, |room, cx| room.set_space(full, cx));
+            ui.pinned.update(cx, |room, cx| room.set_space(shown, cx));
+            App::notify(cx, ui.owner.entity_id());
+        });
+    });
+}
+
+pub(super) fn pinned(id: &str, d: &DetailContext<'_>, width: Pixels, cx: &App) -> Option<Div> {
     let show = d.core.read(cx).read(|state| {
         state.tourney.selected_id.as_deref() == Some(id) && state.tourney.pinned_room_id.is_some()
     });
     show.then(|| {
         panel(d.colors)
-            .when(!d.narrow, |p| p.w(px(304.)).flex_none())
+            .p_0()
+            .overflow_hidden()
+            .when(!d.narrow, |p| p.w(width).flex_none())
             .child(d.ui.read(cx).pinned.clone())
     })
 }
@@ -280,12 +477,12 @@ fn page_panel(colors: &Tokens) -> Div {
         .rounded(colors.radius("lg"))
 }
 
+/// The title of a `page_panel`.
 fn panel_label(id: impl Into<ElementId>, label: String, colors: &Tokens) -> Stateful<Div> {
-    heading(id, label.to_uppercase())
-        .aria_label(label)
-        .text_size(px(11.))
-        .font_weight(FontWeight(650.))
-        .text_color(colors.subtle)
+    heading(id, label)
+        .text_size(px(16.))
+        .line_height(px(22.))
+        .text_color(colors.text)
 }
 
 fn heading(id: impl Into<ElementId>, label: String) -> Stateful<Div> {
@@ -377,51 +574,54 @@ fn audit_log(event: &Tourney, d: &DetailContext<'_>, cx: &App) -> Div {
             }
             let colors = colors.clone();
             let core = d.core.clone();
-            p.child(crate::scrollbars::variable(
-                state.clone(),
-                list(state, move |i, _, cx| {
-                    // Only the entries on screen are copied.
-                    let row = core.read(cx).read(|state| {
-                        let event = state.tourney.open_event()?;
-                        event.audit_log.get(i).cloned()
-                    });
-                    let Some(row) = row else {
-                        return div().into_any_element();
-                    };
-                    div()
-                        .id(("tourney-audit-record", i))
-                        .role(Role::ListItem)
-                        .w_full()
-                        .flex()
-                        .gap(colors.space(3))
-                        .text_size(px(13.))
-                        .border_b_1()
-                        .border_color(colors.border)
-                        .py(colors.space(2))
-                        .child(
-                            muted(
-                                row.at.map_or_else(
-                                    || t("tournaments.log.whenUnknown"),
-                                    |at| present::date(Some(at), true),
-                                ),
-                                &colors,
+            p.child(
+                crate::scrollbars::variable(
+                    state.clone(),
+                    list(state, move |i, _, cx| {
+                        // Only the entries on screen are copied.
+                        let row = core.read(cx).read(|state| {
+                            let event = state.tourney.open_event()?;
+                            event.audit_log.get(i).cloned()
+                        });
+                        let Some(row) = row else {
+                            return div().into_any_element();
+                        };
+                        div()
+                            .id(("tourney-audit-record", i))
+                            .role(Role::ListItem)
+                            .w_full()
+                            .flex()
+                            .gap(colors.space(3))
+                            .text_size(px(13.))
+                            .border_b_1()
+                            .border_color(colors.border)
+                            .py(colors.space(2))
+                            .child(
+                                muted(
+                                    row.at.map_or_else(
+                                        || t("tournaments.log.whenUnknown"),
+                                        |at| present::date(Some(at), true),
+                                    ),
+                                    &colors,
+                                )
+                                .w(px(126.))
+                                .flex_none(),
                             )
-                            .w(px(126.))
-                            .flex_none(),
-                        )
-                        .child(
-                            div()
-                                .w(px(84.))
-                                .flex_none()
-                                .truncate()
-                                .font_weight(FontWeight(550.))
-                                .child(row.by),
-                        )
-                        .child(div().flex_1().min_w_0().child(row.text))
-                        .into_any_element()
-                })
-                .h(px((len as f32 * 44.).clamp(80., 540.))),
-            ))
+                            .child(
+                                div()
+                                    .w(px(84.))
+                                    .flex_none()
+                                    .truncate()
+                                    .font_weight(FontWeight(550.))
+                                    .child(row.by),
+                            )
+                            .child(div().flex_1().min_w_0().child(row.text))
+                            .into_any_element()
+                    })
+                    .h(px((len as f32 * 44.).clamp(80., 540.))),
+                )
+                .with_gutter(),
+            )
         })
 }
 

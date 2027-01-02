@@ -1,16 +1,16 @@
-use std::cell::{Cell, RefCell};
+use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
-use std::rc::Rc;
 use std::sync::Arc;
 
 use faf_domain::protocol::{map_generator::is_generated_map, map_generator_name};
 use faf_domain::state::tourney::{match_vault_map, BracketSide, PoolAction, TourneyMap};
 use faf_domain::state::{AppState, MapGeneratorCommand, MapsCommand};
+use gpui_kit::component::button::ButtonVariants;
 use gpui_kit::component::WindowExt;
 
-use super::super::super::site::rich_document;
 use super::*;
 use crate::i18n::{t_args, t_plural};
+use crate::views::map_zoom;
 
 /// What the map grids of one event keep between draws.
 #[derive(Default)]
@@ -124,14 +124,11 @@ pub(super) fn render(
                         stack(colors)
                             .flex_1()
                             .gap(colors.space(1))
-                            .child(
-                                heading(
-                                    "tourney-map-database",
-                                    t("tournaments.maps.database").to_uppercase(),
-                                )
-                                .text_size(px(12.))
-                                .font_weight(FontWeight(650.)),
-                            )
+                            .child(panel_label(
+                                "tourney-map-database",
+                                t("tournaments.maps.database"),
+                                colors,
+                            ))
                             .child(
                                 muted(
                                     t_args(
@@ -159,14 +156,11 @@ pub(super) fn render(
     if !pools.is_empty() || organiser {
         let mut group = stack(colors).child(
             actions(colors)
-                .child(
-                    heading(
-                        "tourney-map-pools",
-                        t("tournaments.maps.pools").to_uppercase(),
-                    )
-                    .text_size(px(12.))
-                    .font_weight(FontWeight(650.)),
-                )
+                .child(panel_label(
+                    "tourney-map-pools",
+                    t("tournaments.maps.pools"),
+                    colors,
+                ))
                 .child(
                     muted(
                         t(if organiser {
@@ -211,8 +205,8 @@ pub(super) fn render(
                     actions(colors)
                         .child(
                             heading("pool-title", pool.name.clone())
-                                .text_size(px(16.))
-                                .font_weight(FontWeight::BOLD),
+                                .text_size(px(14.))
+                                .font_weight(FontWeight::SEMIBOLD),
                         )
                         .child(
                             muted(
@@ -291,7 +285,12 @@ pub(super) fn render(
                         muted(t("tournaments.pools.empty"), colors).into_any_element()
                     } else {
                         let key = format!("pool:{}", pool.id);
-                        grid(kept, &key, maps, event, state, d, organiser, only_pool)
+                        let look = if only_pool {
+                            GridLook::Page
+                        } else {
+                            GridLook::Card
+                        };
+                        grid(kept, &key, maps, event, state, d, organiser, look)
                     })
                     .children(warning.map(|message| {
                         div()
@@ -305,14 +304,9 @@ pub(super) fn render(
     }
     if !only_pool {
         page = page.child(
-            stack(colors)
+            page_panel(colors)
                 .id("tourney-all-maps")
-                .child(
-                    heading("all-maps", t("tournaments.maps.all").to_uppercase())
-                        .aria_label(t("tournaments.maps.all"))
-                        .text_size(px(12.))
-                        .font_weight(FontWeight(650.)),
-                )
+                .child(panel_label("all-maps", t("tournaments.maps.all"), colors))
                 .child(if visible.is_empty() {
                     muted(
                         t(if organiser {
@@ -325,7 +319,8 @@ pub(super) fn render(
                     .text_size(px(13.))
                     .into_any_element()
                 } else {
-                    grid(kept, "all", visible, event, state, d, organiser, true)
+                    let look = GridLook::Page;
+                    grid(kept, "all", visible, event, state, d, organiser, look)
                 }),
         );
     }
@@ -378,6 +373,77 @@ pub(super) fn map_name(event: &Tourney, id: &str) -> String {
         .map_or_else(|| id.to_owned(), |map| map.name.clone())
 }
 
+/// The picture of the map `id` of the event, for the caller to give a size: a
+/// small square beside its name, or the face of a card. A map that is hidden,
+/// or that has no picture, shows the map sign in its place.
+pub(super) fn thumbnail(
+    event: &Tourney,
+    id: &str,
+    state: &AppState,
+    d: &DetailContext<'_>,
+    cx: &App,
+) -> Div {
+    let colors = d.colors;
+    let map = event.map_db.iter().find(|map| map.id == id);
+    let masked = map.is_none_or(|map| is_masked(map, event, d));
+    let generated = !masked && map.is_some_and(|map| is_generated_map(&map.name));
+    let kept = &d.ui.read(cx).map_grids;
+    let picture = map
+        .filter(|_| !masked)
+        .and_then(|map| map_art(kept, map, kept.record(map, state), state));
+    let face = div()
+        .flex_none()
+        .flex()
+        .items_center()
+        .justify_center()
+        .overflow_hidden()
+        .rounded(colors.radius("sm"))
+        .bg(colors.color("picture-backdrop"))
+        .text_color(colors.muted);
+    if let Some(picture) = picture {
+        face.child(
+            crate::http::pictures::img(picture)
+                .size_full()
+                .object_fit(ObjectFit::Cover),
+        )
+    } else if generated {
+        face.child(
+            img(ImageSource::from(
+                crate::map_placeholder::generated_placeholder(),
+            ))
+            .size_full()
+            .object_fit(ObjectFit::Cover),
+        )
+    } else {
+        face.child(crate::theme::icon("maps").size(px(16.)))
+    }
+}
+
+/// Whether the map stays hidden from the reader. View as player can hide a
+/// secret map even when the organiser's payload has its real name.
+fn is_masked(map: &TourneyMap, event: &Tourney, d: &DetailContext<'_>) -> bool {
+    map.masked || (d.display.player_view && event.viewer.organiser && map.secret)
+}
+
+/// The map's picture: the event's own or the vault's, else the preview of a
+/// generated map.
+fn map_art(
+    kept: &Kept,
+    map: &TourneyMap,
+    vault: Option<&faf_domain::state::VaultMap>,
+    state: &AppState,
+) -> Option<ImageSource> {
+    shared::map_picture(map, vault, &state.tourney.asset_base, &state.maps)
+        .map(|url| ImageSource::from(SharedString::from(url)))
+        .or_else(|| {
+            if !is_generated_map(&map.name) {
+                return None;
+            }
+            let data = state.map_generator.previews.get(&map.name)?;
+            kept.art(&map.name, data).map(ImageSource::from)
+        })
+}
+
 fn record<'a>(map: &TourneyMap, state: &'a AppState) -> Option<&'a faf_domain::state::VaultMap> {
     match_vault_map(
         map,
@@ -388,6 +454,14 @@ fn record<'a>(map: &TourneyMap, state: &'a AppState) -> Option<&'a faf_domain::s
     .map(|m| &**m)
 }
 
+/// Where a map's files are to be had.
+#[derive(Clone)]
+struct MapSource {
+    folder: String,
+    download: Option<MapsCommand>,
+    generated: bool,
+}
+
 #[derive(Clone)]
 struct Tile {
     id: String,
@@ -396,6 +470,9 @@ struct Tile {
     size: Option<String>,
     picture: Option<ImageSource>,
     generated: bool,
+    /// What the map is called on disk, and where the vault has it. `None` for a
+    /// map that is hidden or that nobody can look up.
+    source: Option<MapSource>,
     masked: bool,
     status: Vec<String>,
     /// "Secret · Hidden Map 2", for the organiser.
@@ -405,7 +482,18 @@ struct Tile {
     used: Vec<String>,
     info: Vec<(String, String)>,
     note: String,
-    base: String,
+    core: Entity<Core>,
+}
+
+/// What the cards of a grid show beside the map itself.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum GridLook {
+    /// Everything known about the map.
+    Page,
+    /// Its picture, name and size.
+    Card,
+    /// Its picture and name alone, in this many columns as wide as there is room.
+    Large(usize),
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -417,33 +505,20 @@ pub(super) fn grid(
     state: &AppState,
     d: &DetailContext<'_>,
     organiser: bool,
-    details: bool,
+    look: GridLook,
 ) -> AnyElement {
     let tiles = maps
         .into_iter()
         .map(|map| {
-            // View as player can hide a secret map even when the organiser's payload has its real name.
-            let masked =
-                map.masked || (d.display.player_view && event.viewer.organiser && map.secret);
+            let masked = is_masked(map, event, d);
             let generated = !masked && is_generated_map(&map.name);
             let decoded = generated
                 .then(|| map_generator_name::decode(&map.name))
                 .flatten();
             let vault = (!masked).then(|| kept.record(map, state)).flatten();
-            let picture = if masked {
-                None
-            } else {
-                shared::map_picture(map, vault, &state.tourney.asset_base, &state.maps)
-            };
-            let picture = picture
-                .map(|url| ImageSource::from(SharedString::from(url)))
-                .or_else(|| {
-                    if !generated {
-                        return None;
-                    }
-                    let data = state.map_generator.previews.get(&map.name)?;
-                    kept.art(&map.name, data).map(ImageSource::from)
-                });
+            let picture = (!masked)
+                .then(|| map_art(kept, map, vault, state))
+                .flatten();
             let spec = map.spec.as_ref().filter(|_| !masked);
             let size = spec
                 .map(|spec| spec.size.trim())
@@ -534,6 +609,24 @@ pub(super) fn grid(
                 size,
                 picture,
                 generated,
+                source: vault
+                    .map(|found| MapSource {
+                        folder: found.folder_name.clone(),
+                        download: (!found.download_url.is_empty()).then(|| {
+                            MapsCommand::InstallMap {
+                                folder_name: found.folder_name.clone(),
+                                download_url: found.download_url.clone(),
+                            }
+                        }),
+                        generated: false,
+                    })
+                    .or_else(|| {
+                        generated.then(|| MapSource {
+                            folder: map.name.clone(),
+                            download: None,
+                            generated: true,
+                        })
+                    }),
                 masked,
                 status,
                 secret,
@@ -545,17 +638,21 @@ pub(super) fn grid(
                 } else {
                     map.description.clone()
                 },
-                base: state.tourney.asset_base.clone(),
+                core: d.core.clone(),
             }
         })
         .collect::<Vec<_>>();
-    let columns = if d.narrow { 2 } else { 3 };
-    if tiles.len() <= 6 {
-        return tile_grid(&tiles, columns, d.colors, details).into_any_element();
+    let columns = match look {
+        GridLook::Large(columns) => columns,
+        _ if d.narrow => 3,
+        _ => 5,
+    };
+    if tiles.len() <= 40 {
+        return tile_grid(&tiles, columns, d.colors, look).into_any_element();
     }
     let len = tiles.len().div_ceil(columns);
     let palette = d.colors.clone();
-    list_element(kept.list(key, len), tiles, columns, palette, details, len)
+    list_element(kept.list(key, len), tiles, columns, palette, look, len)
 }
 
 fn list_element(
@@ -563,7 +660,7 @@ fn list_element(
     tiles: Vec<Tile>,
     columns: usize,
     colors: Tokens,
-    details: bool,
+    look: GridLook,
     len: usize,
 ) -> AnyElement {
     crate::scrollbars::variable(
@@ -573,47 +670,58 @@ fn list_element(
                 &tiles[i * columns..(i * columns + columns).min(tiles.len())],
                 columns,
                 &colors,
-                details,
+                look,
             )
             .py(colors.space(1))
             .into_any_element()
         })
         .w_full()
-        .h(px(
-            (len as f32 * if details { 316. } else { 282. }).clamp(180., 540.)
-        )),
+        .h(px((len as f32
+            * if look == GridLook::Page { 316. } else { 282. })
+        .clamp(180., 540.))),
     )
+    .with_gutter()
     .into_any_element()
 }
 
-fn tile_grid(tiles: &[Tile], columns: usize, colors: &Tokens, details: bool) -> Div {
+/// The side of a map's picture, about that of a card in the map vault.
+const TILE: f32 = 224.;
+
+fn tile_grid(tiles: &[Tile], columns: usize, colors: &Tokens, look: GridLook) -> Div {
+    // A map is as large with one in the pool as with twenty.
+    let gaps = 14. * (columns - 1) as f32;
     div()
         .w_full()
+        .when(!matches!(look, GridLook::Large(_)), |grid| {
+            grid.max_w(px(TILE * columns as f32 + gaps))
+        })
         .grid()
         .grid_cols(columns as u16)
         .gap(px(14.))
-        .items_start()
-        .children(tiles.iter().map(|map| tile(map, colors, details)))
+        .children(tiles.iter().map(|map| tile(map, colors, look)))
 }
 
-fn tile(map: &Tile, colors: &Tokens, details: bool) -> Stateful<Div> {
+fn tile(map: &Tile, colors: &Tokens, look: GridLook) -> Stateful<Div> {
+    let details = look == GridLook::Page;
+    let size = (map.size.as_ref()).filter(|_| !matches!(look, GridLook::Large(_)));
     let label = if map.generated {
         t("tournaments.maps.generated")
     } else {
         map.name.clone()
     };
     let picture_bg = colors.color("picture-backdrop");
-    let mut face = div()
+    let face = div()
         .relative()
         .w_full()
         .aspect_ratio(1.)
+        .flex_none()
         .overflow_hidden()
         .flex()
         .justify_center()
         .items_center()
-        .rounded(colors.radius("lg"))
+        .rounded(colors.radius("lg") - px(1.))
         .border_1()
-        .border_color(colors.border)
+        .border_color(colors.border.opacity(0.))
         .bg(picture_bg)
         .child(if let Some(picture) = &map.picture {
             crate::http::pictures::img(picture.clone())
@@ -650,51 +758,89 @@ fn tile(map: &Tile, colors: &Tokens, details: bool) -> Stateful<Div> {
                 .items_end()
                 .justify_between()
                 .gap(colors.space(2))
-                .pt(px(24.))
-                .pb(colors.space(2))
+                .pt(px(64.))
+                .pb(px(10.))
                 .px(px(10.))
                 .bg(linear_gradient(
                     180.,
                     linear_color_stop(picture_bg.opacity(0.), 0.),
-                    linear_color_stop(picture_bg, 1.),
+                    // Solid well before the name: a light map must not show
+                    // through the letters.
+                    linear_color_stop(picture_bg.opacity(0.94), 0.62),
                 ))
                 .text_color(colors.color("on-picture"))
                 .child(
                     div()
                         .min_w_0()
                         .truncate()
-                        .text_size(px(12.))
-                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_size(px(13.))
+                        .line_height(px(18.))
+                        .font_weight(FontWeight::BOLD)
                         .child(label),
                 )
-                .children(map.size.as_ref().map(|size| {
+                .children(size.map(|size| {
                     div()
                         .flex_none()
-                        .rounded(colors.radius("pill"))
-                        .px(px(6.))
-                        .bg(picture_bg)
-                        .text_size(px(11.))
-                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_size(px(12.))
+                        .line_height(px(18.))
+                        .opacity(0.8)
                         .child(t_args("tournaments.maps.sizeShort", &[("size", size)]))
                 })),
         );
+    let mut face = face.id("picture");
     if let Some(picture) = &map.picture {
-        let map = map.clone();
-        let picture = picture.clone();
-        face = face.child(
-            div()
-                .absolute()
-                .right(colors.space(2))
-                .top(colors.space(2))
-                .child(
-                    crate::controls::button("preview")
-                        .size(px(30.))
-                        .icon(crate::theme::icon("search"))
-                        .accessibility_label(t_args("common.mapPreview", &[("name", &map.name)]))
-                        .tooltip(t_args("common.mapPreview", &[("name", &map.name)]))
-                        .on_click(move |_, window, cx| preview(&map, &picture, window, cx)),
-                ),
-        );
+        let group = SharedString::from(format!("tourney-map-{}", map.id));
+        let label = t_args("maps.preview.enlarge", &[("name", &map.name)]);
+        let open = {
+            let map = map.clone();
+            let picture = picture.clone();
+            move |window: &mut Window, cx: &mut App| preview(&map, &picture, window, cx)
+        };
+        let ring = colors.accent;
+        face = face
+            .group(group.clone())
+            .role(Role::Button)
+            .aria_label(label)
+            .focusable()
+            .tab_stop(true)
+            .cursor_pointer()
+            .hover(move |style| style.border_color(ring))
+            .focus_visible(move |style| style.border_color(ring))
+            .child(
+                div()
+                    .absolute()
+                    .right(colors.space(2))
+                    .top(colors.space(2))
+                    .size(px(28.))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded(colors.radius("md"))
+                    .bg(picture_bg.opacity(0.75))
+                    .text_color(colors.color("on-picture"))
+                    .opacity(0.7)
+                    .group_hover(group, |hint| hint.opacity(1.))
+                    .child(crate::theme::icon("search").size(px(15.))),
+            )
+            .on_click({
+                let open = open.clone();
+                move |_, window, cx| open(window, cx)
+            })
+            .on_key_down({
+                let open = open.clone();
+                move |event: &KeyDownEvent, window, cx| {
+                    if !event.is_held
+                        && !event.keystroke.modifiers.modified()
+                        && matches!(event.keystroke.key.as_str(), "enter" | "space")
+                    {
+                        open(window, cx);
+                        cx.stop_propagation();
+                    }
+                }
+            })
+            .on_a11y_action(AccessibleAction::Click, move |_, window, cx| {
+                open(window, cx)
+            });
     }
     let mut card = div()
         .id((ElementId::from("map"), SharedString::from(map.id.clone())))
@@ -703,111 +849,327 @@ fn tile(map: &Tile, colors: &Tokens, details: bool) -> Stateful<Div> {
         .min_w_0()
         .flex()
         .flex_col()
+        .rounded(colors.radius("lg"))
+        .border_1()
+        .border_color(colors.border)
+        .bg(colors.surface_raised)
         .child(face);
-    let mut footer = stack(colors)
-        .gap(colors.space(1))
-        .px(colors.space(2))
-        .children(map.seed.clone().map(|seed| muted(seed, colors)))
-        .children(
-            map.size
-                .as_ref()
-                .filter(|_| details && !map.info.is_empty())
-                .map(|size| muted(t_args("tournaments.maps.size", &[("size", size)]), colors)),
-        );
+    let badges = details && (!map.status.is_empty() || map.secret.is_some() || map.unused);
+    let mut rows = if details {
+        note_rows(&map.note)
+    } else {
+        Vec::new()
+    };
     if details {
-        footer = footer
-            .children(
-                map.status
-                    .iter()
-                    .map(|status| present::badge(status.clone(), colors.warn, colors)),
-            )
-            .children(map.secret.clone().map(|secret| {
-                with_hint(
-                    present::badge(secret, colors.warn, colors).id("tourney-map-secret"),
-                    "tournaments.maps.secretHint",
-                )
-            }))
-            .children(
-                map.info
-                    .iter()
-                    .map(|(label, value)| muted(format!("{label} · {value}"), colors)),
-            )
-            .when(!map.used.is_empty(), |p| {
-                p.child(muted(
-                    t_args(
-                        "tournaments.maps.playedIn",
-                        &[("rounds", &map.used.join(", "))],
-                    ),
-                    colors,
-                ))
-            })
-            .when(map.unused, |p| {
-                p.child(muted(t("tournaments.maps.unused"), colors))
-            })
-            .when(!map.note.trim().is_empty(), |p| {
-                p.child(rich_document("map-note", &map.note, &map.base))
-            });
+        // What the organiser entered as facts leads; a note often repeats it.
+        rows.retain(|(name, _)| !map.info.iter().any(|(held, _)| same_fact(held, name)));
+        rows.splice(0..0, map.info.iter().cloned());
+        if !map.used.is_empty() {
+            let used = t_args(
+                "tournaments.maps.playedIn",
+                &[("rounds", &map.used.join(", "))],
+            );
+            match used.split_once(": ") {
+                Some((name, rounds)) => rows.push((name.to_owned(), rounds.to_owned())),
+                None => rows.push((used, String::new())),
+            }
+        }
     }
-    card = card.child(footer);
+    if !badges && rows.is_empty() && map.seed.is_none() {
+        return card;
+    }
+    card =
+        card.child(
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(8.))
+                .p(px(12.))
+                .text_size(px(12.))
+                .line_height(px(17.))
+                .when(badges, |footer| {
+                    footer.child(
+                        div()
+                            .flex()
+                            .flex_wrap()
+                            .gap(px(4.))
+                            .children(
+                                map.status.iter().map(|status| {
+                                    present::badge(status.clone(), colors.warn, colors)
+                                }),
+                            )
+                            .children(map.secret.clone().map(|secret| {
+                                with_hint(
+                                    present::badge(secret, colors.warn, colors)
+                                        .id("tourney-map-secret"),
+                                    "tournaments.maps.secretHint",
+                                )
+                            }))
+                            .when(map.unused, |line| {
+                                line.child(present::badge(
+                                    t("tournaments.maps.unused"),
+                                    colors.muted,
+                                    colors,
+                                ))
+                            }),
+                    )
+                })
+                .when(!rows.is_empty(), |footer| {
+                    footer.child(div().flex().flex_col().children(
+                        rows.into_iter().enumerate().map(|(index, (name, value))| {
+                            // A generator's code is longer than the card is
+                            // wide: it goes under its name.
+                            let long = value.chars().count() > 22;
+                            div()
+                                .flex()
+                                .gap_x(px(10.))
+                                .py(px(4.))
+                                .when(long, |row| row.flex_col())
+                                .when(index > 0, |row| {
+                                    row.border_t_1().border_color(colors.border)
+                                })
+                                .child(
+                                    div()
+                                        .min_w_0()
+                                        .when(!long, |name| name.flex_1())
+                                        .text_color(colors.muted)
+                                        .child(name),
+                                )
+                                .child(
+                                    div()
+                                        .min_w_0()
+                                        .when(!long, |value| {
+                                            value.max_w(relative(0.6)).text_right()
+                                        })
+                                        .font_weight(FontWeight::MEDIUM)
+                                        .text_color(colors.text)
+                                        .child(value),
+                                )
+                        }),
+                    ))
+                })
+                .children(
+                    map.seed
+                        .clone()
+                        .map(|seed| muted(seed, colors).text_size(px(11.))),
+                ),
+        );
     card
 }
 
-fn preview(map: &Tile, picture: &ImageSource, window: &mut Window, cx: &mut App) {
-    let name = map.name.clone();
-    let picture = picture.clone();
-    let zoom = Rc::new(Cell::new(1u8));
-    window.open_dialog(cx, move |dialog, window, cx| {
+/// Whether two names stand for the same fact, whatever their spelling: a note
+/// says "Spawns Team 1" where the field is called "Spawns team 1".
+fn same_fact(a: &str, b: &str) -> bool {
+    let plain = |text: &str| {
+        text.chars()
+            .filter(|letter| letter.is_alphanumeric())
+            .flat_map(char::to_lowercase)
+            .collect::<String>()
+    };
+    plain(a) == plain(b)
+}
+
+/// The facts an organiser typed into a map's note as "Name: value" lines. A name
+/// alone on its line takes the next line as its value. What a note says beyond
+/// that describes the map, which its picture and the map vault do better.
+fn note_rows(note: &str) -> Vec<(String, String)> {
+    let mut rows = Vec::new();
+    let mut lines = note
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .peekable();
+    while let Some(line) = lines.next() {
+        let fact = line.split_once(':').filter(|(name, value)| {
+            !name.trim().is_empty()
+                && name.chars().count() <= 24
+                && !value.starts_with("//")
+                && !name.contains(['[', '!', '*', '#'])
+        });
+        match fact {
+            Some((name, value)) if !value.trim().is_empty() => {
+                rows.push((name.trim().to_owned(), value.trim().to_owned()));
+            }
+            Some((name, _)) if lines.peek().is_some_and(|next| !next.contains(':')) => {
+                let value = lines.next().unwrap_or_default();
+                rows.push((name.trim().to_owned(), value.to_owned()));
+            }
+            _ => {}
+        }
+    }
+    rows
+}
+
+/// The large preview of a map with what the map vault offers there: wheel and
+/// buttons zoom, dragging moves it, and a map that is on this computer opens in
+/// 3D and in the pathing and reclaim view. One that is not can be fetched here.
+struct LargeMap {
+    core: Entity<Core>,
+    name: String,
+    size: Option<String>,
+    source: Option<MapSource>,
+    picture: ImageSource,
+    copied: bool,
+    zoom: Entity<map_zoom::ZoomState>,
+    _maps: Subscription,
+}
+
+impl LargeMap {
+    fn tools(&self, cx: &mut Context<Self>) -> Option<Div> {
+        use crate::views::map_3d;
+        use faf_domain::state::maps::MapInstallStatus;
+        let source = self.source.as_ref()?;
         let colors = crate::theme::tokens(cx);
-        let size = px(640.).min(window.viewport_size().width - px(64.));
-        let height = (window.viewport_size().height - px(180.)).clamp(px(140.), size);
-        let level = zoom.get();
-        crate::controls::dialog_frame(dialog, cx)
-            .title(name.clone())
-            .width(size)
-            .child(
-                div()
-                    .id("tourney-map-preview-scroll")
-                    .w_full()
-                    .h(height)
-                    .overflow_scroll()
-                    .bg(colors.surface_raised)
-                    .child(
-                        crate::http::pictures::img(picture.clone())
-                            .object_fit(ObjectFit::Contain)
-                            .w((size - colors.space(4)) * f32::from(level))
-                            .h(height * f32::from(level)),
+        let row = div()
+            .flex()
+            .flex_wrap()
+            .justify_end()
+            .items_center()
+            .gap(colors.space(2))
+            .pt(colors.space(2));
+        let Some(folder) = map_3d::local_folder(&self.core, &source.folder, cx) else {
+            let (busy, generating) = self.core.read(cx).read(|state| {
+                (
+                    matches!(
+                        state.maps.install_status,
+                        MapInstallStatus::Installing { .. }
                     ),
-            )
+                    state.map_generator.status.is_busy(),
+                )
+            });
+            let (label, icon, busy, command) = if source.generated {
+                (
+                    "lobby.details.generateMap",
+                    "refresh",
+                    generating,
+                    faf_domain::AppCommand::from(MapGeneratorCommand::GenerateNamed {
+                        map_name: source.folder.clone(),
+                    }),
+                )
+            } else {
+                (
+                    if busy {
+                        "maps.vault.installing"
+                    } else {
+                        "maps.vault.installMap"
+                    },
+                    "download",
+                    busy,
+                    faf_domain::AppCommand::from(source.download.clone()?),
+                )
+            };
+            let core = self.core.clone();
+            return Some(
+                row.child(
+                    crate::controls::button("tourney-map-fetch")
+                        .icon(crate::theme::icon(icon).size(px(15.)))
+                        .label(t(label))
+                        .disabled(busy)
+                        .on_click(move |_, _, cx| core.read(cx).dispatch(command.clone())),
+                ),
+            );
+        };
+        let core = self.core.clone();
+        let name = self.name.clone();
+        Some(
+            row.children(map_3d::view_button(
+                "tourney-map-view3d",
+                &self.core,
+                &folder,
+                &self.name,
+                cx,
+            ))
             .child(
-                actions(colors)
-                    .justify_end()
-                    .child(
-                        button("map-preview-zoom-out", t("maps.preview.zoomOut"))
-                            .disabled(level == 1)
-                            .on_click({
-                                let zoom = zoom.clone();
-                                move |_, window, _| {
-                                    zoom.set(zoom.get().saturating_sub(1).max(1));
-                                    window.refresh();
-                                }
-                            }),
-                    )
-                    .child(
-                        button("map-preview-zoom-in", t("maps.preview.zoomIn"))
-                            .disabled(level == 3)
-                            .on_click({
-                                let zoom = zoom.clone();
-                                move |_, window, _| {
-                                    zoom.set((zoom.get() + 1).min(3));
-                                    window.refresh();
-                                }
-                            }),
-                    )
-                    .child(
-                        button("close-map-preview", t("common.close"))
-                            .on_click(|_, window, cx| window.close_dialog(cx)),
-                    ),
-            )
+                crate::controls::button("tourney-map-analyse")
+                    .ghost()
+                    .icon(crate::theme::icon("grid").size(px(15.)))
+                    .label(t("maps.analysis.open"))
+                    .on_click(move |_, window, cx| {
+                        window.close_dialog(cx);
+                        crate::views::maps::MapsView::open_analysis(
+                            &core,
+                            folder.clone(),
+                            name.clone(),
+                            window,
+                            cx,
+                        );
+                    }),
+            ),
+        )
+    }
+}
+
+impl Render for LargeMap {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let side = px(map_zoom::preview_side(window, self.source.is_some()));
+        let picture = crate::http::pictures::img(self.picture.clone())
+            .size_full()
+            .object_fit(ObjectFit::Contain)
+            .into_any_element();
+        let copy = self
+            .source
+            .as_ref()
+            .map_or(map_zoom::CopySource::Nothing, |source| {
+                crate::views::play::maps::large_preview_copy(&self.core, &source.folder, None, cx)
+            });
+        let generated = self.source.as_ref().is_some_and(|source| source.generated);
+        let text = self.name.clone();
+        let copy_name =
+            map_zoom::copy_name_button("tourney-map-copy-name", self.copied, generated, cx)
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    cx.write_to_clipboard(ClipboardItem::new_string(text.clone()));
+                    this.copied = true;
+                    cx.notify();
+                }));
+        let size = self.size.as_ref().map(|size| {
+            div()
+                .child(t_args("tournaments.maps.sizeShort", &[("size", size)]))
+                .into_any_element()
+        });
+        let tools = self.tools(cx);
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(8.))
+            .w(side)
+            .max_w_full()
+            .child(map_zoom::preview_header(
+                self.name.clone(),
+                Some(copy_name),
+                size,
+                cx,
+            ))
+            .child(map_zoom::zoomable(&self.zoom, picture, copy, side, cx))
+            .children(tools)
+    }
+}
+
+fn preview(map: &Tile, picture: &ImageSource, window: &mut Window, cx: &mut App) {
+    let zoom = cx.new(|cx| map_zoom::ZoomState::new(map.name.clone(), cx));
+    let footer = map.source.is_some();
+    let view = cx.new(|cx| {
+        cx.observe(&zoom, |_, _, cx| cx.notify()).detach();
+        LargeMap {
+            core: map.core.clone(),
+            name: map.name.clone(),
+            size: map.size.clone(),
+            source: map.source.clone(),
+            picture: picture.clone(),
+            copied: false,
+            zoom,
+            // A map that arrives while this is open gets its buttons.
+            _maps: cx.subscribe(&map.core, |_, _, event: &crate::core::StateChanged, cx| {
+                if event.touches(crate::core::Slice::Maps)
+                    || event.touches(crate::core::Slice::MapGenerator)
+                {
+                    cx.notify();
+                }
+            }),
+        }
+    });
+    window.open_dialog(cx, move |dialog, window, cx| {
+        map_zoom::preview_frame(dialog, map_zoom::preview_side(window, footer), cx)
+            .child(view.clone())
     });
 }
 
@@ -849,4 +1211,24 @@ fn map_size(w: u32, h: u32) -> String {
         _ => crate::views::maps::kilometres(n as i32),
     };
     format!("{}x{}", km(w), km(h))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{note_rows, same_fact};
+
+    #[test]
+    fn facts_typed_into_a_note_become_rows() {
+        let rows =
+            note_rows("Mapcode: \nneroxis_1\nSpawns Team 1: 1, 3\nhttps://example.com\nHave fun");
+        assert_eq!(
+            rows,
+            [
+                ("Mapcode".to_owned(), "neroxis_1".to_owned()),
+                ("Spawns Team 1".to_owned(), "1, 3".to_owned()),
+            ]
+        );
+        assert!(same_fact("Spawns Team 1", "Spawns team 1"));
+        assert!(!same_fact("Spawns Team 1", "Spawns team 2"));
+    }
 }

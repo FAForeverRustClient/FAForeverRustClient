@@ -1,0 +1,16 @@
+- The tournament list in the native client starts with your own tournaments and shows on the card what you still have to do.
+- An open tournament says in one line what comes next for you, from signup to the final result.
+- Running and finished tournaments show the winner, live matches and latest results first.
+- The bracket highlights your matches and your path, with your next match and its buttons above it.
+- Tournament cards lead with the date, name and prize, and drafts take one quiet line each.
+- Rewards are shown per bracket with the avatar that belongs to it, and sponsor pictures keep a sensible size.
+- Tournament maps are shown as cards and open in a large preview with the 3D view and the pathing and reclaim view.
+- The tournament chat reads like the normal chat, with names beside the messages and your friend and foe colours.
+- The bracket lines up ratings in a column and heads Swiss matches with the record of both sides.
+- The tournament page has a shorter header, and the format lists match lengths and days line by line.
+- Tournament chat rooms are grouped by round and fold away, and messages show the sender's avatar.
+- The tournament statistics and vetoes are laid out in clear sections, with long lists folded.
+- Tournament matches are listed in full under their rounds, and the tournament chat uses the whole height of the window.
+- The details of a tournament match are sorted into score, vetoes, games and players, and maps show their picture in the statistics, vetoes and map pools.
+- Tournament pages use one kind of switch for every either-or choice, and faction vetoes show the faction icons and the map of each game.
+- The picture of a tournament is shown whole beside its name instead of being cut off at the edge.

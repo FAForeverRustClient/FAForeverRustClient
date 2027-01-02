@@ -1,11 +1,11 @@
 use gpui_kit::component::scroll::ScrollableElement;
-use std::cell::OnceCell;
+use std::cell::{Cell, OnceCell};
 use std::rc::Rc;
 
 use faf_domain::state::tourney::{
-    BracketKind, BracketSide, Competition, Formation, MatchStatus, PendingItem, ProposalState,
-    SeriesColour, Stream, Tourney, TourneyAdmin, TourneyCategory, TourneyLoadStatus, TourneyRead,
-    TourneyState, TourneyStatus, TourneyWrite,
+    BracketKind, BracketSide, Competition, MatchStatus, PendingItem, ProposalState, SeriesColour,
+    Stream, Tourney, TourneyAdmin, TourneyCategory, TourneyLoadStatus, TourneyRead, TourneyState,
+    TourneyStatus, TourneyWrite,
 };
 use gpui_kit::component::button::ButtonVariants;
 use gpui_kit::component::{Disableable, IconName};
@@ -18,11 +18,14 @@ use crate::theme::{tokens, Tokens};
 
 use super::chrome::{count_chip, error_notice, failure_text, section_tab};
 use super::shared::display::TourneyDisplay;
-use super::{banner, presentation as present, shared, state_line, TournamentsView};
+use super::{banner, empty_state, presentation as present, shared, state_line, TournamentsView};
 
+mod next_step;
 #[path = "sections/mod.rs"]
 pub(super) mod sections;
 mod turn;
+
+use next_step::{NextStep, Tone};
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Section {
@@ -97,6 +100,8 @@ pub(super) struct EventFrame {
     jump: Option<(String, Section)>,
     section: Section,
     scroll: ScrollHandle,
+    /// How far the page scrolls before a section reaches the top of the pane.
+    head: Rc<Cell<Pixels>>,
     share_copied: bool,
     detail_ui: OnceCell<Entity<sections::DetailUi>>,
     /// One focus per section tab, by `Section as usize`, so the arrow keys
@@ -104,10 +109,18 @@ pub(super) struct EventFrame {
     section_focus: OnceCell<[FocusHandle; Section::ALL.len()]>,
 }
 
+/// The widest a section that is read, not surveyed, gets.
+const PAGE_WIDTH: f32 = 1380.;
+
+/// The head of an event with a picture of its own.
+const HERO_HEIGHT: f32 = 120.;
+
 #[derive(Clone, Copy)]
 pub(super) struct FrameLayout {
     pub(super) stacked_catalogue: bool,
     pub(super) catalogue_width: Pixels,
+    /// The room a section has from edge to edge.
+    pub(super) width: Pixels,
     pub(super) narrow_detail: bool,
     pub(super) narrow_rules: bool,
     pub(super) narrow_hero: bool,
@@ -115,7 +128,10 @@ pub(super) struct FrameLayout {
 
 impl EventFrame {
     pub(super) fn shows_map_details(&self) -> bool {
-        matches!(self.section, Section::Maps | Section::Bracket)
+        matches!(
+            self.section,
+            Section::Maps | Section::Bracket | Section::Matches | Section::Vetoes | Section::Stats
+        )
     }
 
     pub(super) fn new() -> Self {
@@ -124,6 +140,7 @@ impl EventFrame {
             jump: None,
             section: Section::Overview,
             scroll: ScrollHandle::new(),
+            head: Rc::default(),
             share_copied: false,
             detail_ui: OnceCell::new(),
             section_focus: OnceCell::new(),
@@ -202,8 +219,9 @@ impl EventFrame {
         };
 
         let frame = detail.frame;
+        let loading = matches!(detail.status, TourneyLoadStatus::Loading);
         let empty = (frame.is_none() && error.is_none()).then(|| {
-            t(if matches!(detail.status, TourneyLoadStatus::Loading) {
+            t(if loading {
                 "tournaments.detailLoading"
             } else {
                 "tournaments.select"
@@ -232,10 +250,13 @@ impl EventFrame {
                 core,
                 display,
                 ui,
+                width: layout.width,
                 narrow: layout.narrow_detail,
                 narrow_rules: layout.narrow_rules,
                 colors: &colors,
             };
+            frame.head = self.head.clone();
+            frame.scroll = self.scroll.clone();
             frame.section_focus = self
                 .section_focus
                 .get_or_init(|| std::array::from_fn(|_| cx.focus_handle()))
@@ -258,9 +279,12 @@ impl EventFrame {
             .gap(colors.space(2))
             .children(back.map(|back| div().child(back)))
             .child(
+                // The handle has to be the scrolling element's own: the chats
+                // measure by it how much of the window is left for them.
                 div()
-                    .id("tourney-detail-scroll")
-                    .track_scroll(&self.scroll)
+                    .relative()
+                    .flex()
+                    .flex_col()
                     .flex_1()
                     .min_h_0()
                     .min_w_0()
@@ -270,16 +294,31 @@ impl EventFrame {
                             .border_color(colors.border)
                             .bg(colors.surface)
                     })
-                    .overflow_y_scrollbar()
                     .child(
                         div()
-                            .flex()
-                            .flex_col()
-                            .gap(colors.space(3))
-                            .children(error)
-                            .children(empty.map(|label| state_line(label, &colors)))
-                            .children(body),
-                    ),
+                            .id("tourney-detail-scroll")
+                            .flex_1()
+                            .min_h_0()
+                            .min_w_0()
+                            .overflow_y_scroll()
+                            .track_scroll(&self.scroll)
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_col()
+                                    .gap(colors.space(3))
+                                    .children(error)
+                                    .children(empty.map(|label| {
+                                        if loading {
+                                            state_line(label, &colors)
+                                        } else {
+                                            empty_state("trophy", label, None, &colors)
+                                        }
+                                    }))
+                                    .children(body),
+                            ),
+                    )
+                    .vertical_scrollbar(&self.scroll),
             )
     }
 }
@@ -312,16 +351,10 @@ pub(super) struct Frame {
     banner: Option<String>,
     category: TourneyCategory,
     series_colour: SeriesColour,
-    series: String,
     status: TourneyStatus,
-    abandoned: bool,
-    upcoming_signup: bool,
-    /// When sign-ups open, for the status badge's hover while they have not.
-    opens_hint: Option<String>,
-    draft: bool,
     rounds: bool,
-    facts: Vec<(&'static str, String)>,
-    team_count: Option<String>,
+    /// Each fact's picture, the name it goes by, and what it says.
+    facts: Vec<(&'static str, &'static str, String)>,
     streams: Vec<Stream>,
     sections: Vec<(Section, Option<(String, bool)>)>,
     chat_ping: bool,
@@ -330,10 +363,12 @@ pub(super) struct Frame {
     busy: bool,
     publish: Option<Option<u32>>,
     proposal: Option<String>,
-    turn: Option<turn::Turn>,
+    head: Rc<Cell<Pixels>>,
+    scroll: ScrollHandle,
+    next: Option<NextStep>,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 enum Entry {
     SignUp,
     Withdraw,
@@ -349,38 +384,35 @@ impl Frame {
                     .playoffs
                     .as_ref()
                     .is_some_and(|playoffs| playoffs.made || playoffs.built));
-        let draft =
-            event.competition != Competition::FreeForAll && event.formation == Formation::Draft;
-        let mut facts = vec![(
-            if event.imported {
-                "tournaments.overview.played"
-            } else {
-                "tournaments.overview.eventDate"
-            },
-            present::date(event.event_date, true),
-        )];
         let days = present::event_days(&event.event_days);
-        if days.len() > 1 {
-            facts.push((
-                "tournaments.overview.schedule",
-                t_count("tournaments.list.dayCount", days.len() as i64),
-            ));
-        }
-        facts.push((
-            "tournaments.section.players",
-            event.player_count.to_string(),
-        ));
-        let team_count = (event.competition != Competition::FreeForAll && event.team_size > 1)
-            .then(|| t_count("tournaments.hero.teamCount", i64::from(event.team_count)));
-        facts.push((
-            "tournaments.overview.ratingRequirements",
-            present::rating_line(&event.rating),
-        ));
-        if let Some(prize) = event.prize {
-            facts.push(("tournaments.overview.prize", present::prize_text(prize)));
-        }
+        let when = if event.status == TourneyStatus::Finished {
+            present::date(event.event_date, true)
+        } else {
+            present::moment(event.event_date, now)
+        };
+        let day_count = if days.len() > 1 {
+            t_count("tournaments.list.dayCount", days.len() as i64)
+        } else {
+            String::new()
+        };
+        let players = t_count("tournaments.list.entrants", i64::from(event.player_count));
+        let facts = [
+            (
+                "calendar",
+                if event.imported {
+                    "tournaments.overview.played"
+                } else {
+                    "tournaments.overview.eventDate"
+                },
+                present::join_facts([when, day_count]),
+            ),
+            ("users", "tournaments.section.players", players),
+        ]
+        .into_iter()
+        .filter(|(_, _, value)| !value.is_empty())
+        .collect();
 
-        let entry = [
+        let entry: Vec<Entry> = [
             event.may_sign_up().then_some(Entry::SignUp),
             event.may_check_in(now).then_some(Entry::CheckIn(true)),
             event.may_undo_check_in().then_some(Entry::CheckIn(false)),
@@ -389,6 +421,7 @@ impl Frame {
         .into_iter()
         .flatten()
         .collect();
+        let may_enter = !entry.is_empty();
         let proposal = event.proposal.as_ref();
         let proposal_holds_publish = proposal.is_some_and(|p| {
             matches!(
@@ -418,30 +451,14 @@ impl Frame {
             banner: shared::hero_banner(&event.description, &state.asset_base),
             category: event.category,
             series_colour: event.series_colour,
-            series: event.series_name.clone(),
             status: event.status,
-            abandoned: event.abandoned,
-            upcoming_signup: !event.abandoned
-                && event.status == TourneyStatus::Signup
-                && event.signup_opens_at.is_some_and(|opens| opens > now),
-            opens_hint: event
-                .signup_opens_at
-                .filter(|opens| {
-                    !event.abandoned && event.status == TourneyStatus::Signup && *opens > now
-                })
-                .map(|opens| {
-                    t_args(
-                        "tournaments.header.opensAt",
-                        &[("when", &present::date(Some(opens), true))],
-                    )
-                }),
-            draft,
             rounds,
             facts,
-            team_count,
             streams: event.streams.clone(),
-            sections: visible_sections(state, event, organiser),
+            sections: visible_sections(event, organiser),
             section_focus: Vec::new(),
+            head: Rc::default(),
+            scroll: ScrollHandle::new(),
             chat_ping: organiser && event.chat_ping_count > 0,
             entry,
             logged_in: event.viewer.logged_in,
@@ -449,7 +466,15 @@ impl Frame {
             publish: (organiser && event.may_publish() && !proposal_holds_publish)
                 .then_some(event.publish_at),
             proposal,
-            turn: turn::for_event(event, organiser),
+            // A draft has the publish notice below the tabs; its line only
+            // gives the entry button a date to stand next to.
+            // The date stands beside it and the list counts down to it.
+            next: if event.published {
+                next_step::for_event(event, organiser, display.streamer, now)
+                    .map(|next| next.without_start(event, now))
+            } else {
+                may_enter.then(|| next_step::draft(event, now))
+            },
         }
     }
 
@@ -463,52 +488,63 @@ impl Frame {
         cx: &mut Context<TournamentsView>,
     ) -> impl IntoElement {
         let colors = context.colors;
-        let hero = self.hero(narrow_hero, colors, cx);
-        let facts = self.facts(colors);
+        let hero = self
+            .hero(narrow_hero, context.width, colors, cx)
+            .into_any_element();
         let navigation = self.navigation(section, colors, cx);
         let publish = self
             .publish
             .map(|scheduled| self.publish_banner(base, scheduled, share_copied, colors, cx));
-        let turn = self
-            .turn
-            .as_ref()
-            .filter(|turn| turn.section != section)
-            .map(|turn| {
-                let section = turn.section;
-                div()
-                    .id("tourney-turn")
-                    .role(Role::Status)
-                    .aria_label(turn.text.clone())
-                    .flex()
-                    .items_center()
-                    .gap(colors.space(2))
-                    .px(colors.space(3))
-                    .py(colors.space(2))
-                    .border_1()
-                    .border_color(colors.warn)
-                    .rounded(colors.radius("md"))
-                    .bg(colors.surface_raised)
-                    .child(
-                        div()
-                            .size(px(8.))
-                            .flex_none()
-                            .rounded_full()
-                            .bg(colors.warn),
-                    )
-                    .child(div().flex_1().min_w_0().child(turn.text.clone()))
-                    .child(
-                        crate::controls::button("tourney-turn-go")
-                            .h(px(32.))
-                            .primary()
-                            .label(t(turn.cta))
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                this.open_section(section, cx);
-                            })),
-                    )
-            });
-        let pinned = sections::pinned(&self.id, context, cx);
+        // Reading and looking up need a page, not the whole of a wide screen.
+        // A bracket and the consoles use all there is.
+        let widest = matches!(
+            section,
+            Section::Overview
+                | Section::News
+                | Section::Players
+                | Section::Teams
+                | Section::Maps
+                | Section::Chat
+        )
+        .then_some(PAGE_WIDTH);
+        let pinned_width = sections::pinned_width(context.width - colors.space(4) * 2., widest);
+        let pinned = sections::pinned(&self.id, context, pinned_width, cx);
+        // It stays in view while the page beside it is scrolled.
+        let scrolled = -self.scroll.offset().y;
+        let follow = (scrolled - self.head.get()).max(px(0.));
+        let pinned = pinned
+            .map(|pinned| pinned.when(!context.narrow, |pinned| pinned.relative().top(follow)));
+        let ruler = {
+            let (scroll, head, ui) = (self.scroll.clone(), self.head.clone(), context.ui.clone());
+            let gap = colors.space(4);
+            canvas(
+                move |bounds, window, cx| {
+                    let pane = scroll.bounds();
+                    let top = bounds.top() - scroll.offset().y - pane.top();
+                    if pane.size.height <= px(0.) {
+                        return;
+                    }
+                    let foot = pane.size.height - gap - px(2.);
+                    head.set((top - gap).max(px(0.)));
+                    let full = (foot - top).max(px(260.));
+                    let shown = (foot - (top + scroll.offset().y).max(gap)).max(px(260.));
+                    sections::measure(&ui, full, shown, window, cx);
+                },
+                |_, _, _, _| {},
+            )
+            .absolute()
+            .top_0()
+            .left_0()
+            .w_full()
+            .h(px(0.))
+        };
         let section_context = sections::DetailContext {
             narrow: context.narrow || pinned.is_some(),
+            width: if pinned.is_some() && !context.narrow {
+                context.width - pinned_width - colors.space(4)
+            } else {
+                context.width
+            },
             ..*context
         };
         let body = self.section_body(section, base, &section_context, cx);
@@ -517,153 +553,205 @@ impl Frame {
             .flex_col()
             .min_w_0()
             .child(hero)
-            .child(facts)
+            .child(navigation)
             .child(
                 div()
                     .flex()
                     .flex_col()
                     .gap(colors.space(4))
                     .p(colors.space(4))
-                    .child(navigation)
+                    // The cards end before the page's scrollbar.
+                    .pr(crate::scrollbars::GUTTER + colors.space(2))
                     .children(self.proposal.map(|text| banner(text, colors.muted, colors)))
                     .children(publish)
-                    .children(turn)
                     .children(sections::pin_notice(context, cx))
                     .child(
                         div()
+                            .relative()
                             .flex()
                             .gap(colors.space(4))
+                            .child(ruler)
+                            // Each as tall as it is: a pinned chat ends under
+                            // its composer, not at the foot of the page.
                             .when(context.narrow, |layout| layout.flex_col())
-                            .child(div().min_w_0().flex_1().child(body))
+                            .when(!context.narrow, |layout| layout.items_start())
+                            .child(
+                                div()
+                                    .min_w_0()
+                                    .flex_1()
+                                    .when_some(widest, |page, widest| page.max_w(px(widest)))
+                                    .child(body),
+                            )
                             .children(pinned),
                     ),
             )
     }
 
-    fn hero(&self, narrow_hero: bool, colors: &Tokens, cx: &mut Context<TournamentsView>) -> Div {
-        let (status, tone) =
-            present::status(self.status, self.abandoned, self.upcoming_signup, colors);
-        let official = self.category == TourneyCategory::Official;
-        let tone_for_series = self.series_tone(colors);
-        let status_dot = present::status_dot(
-            t(status),
-            tone,
-            self.status == TourneyStatus::Running && !self.abandoned,
-            colors,
-        );
+    /// The head of the page: the event's picture, its name, and one line with
+    /// where it stands and what a player decides by. The rest has its own place
+    /// on the overview. What the reader can do about it stands at the right.
+    fn hero(
+        &self,
+        narrow: bool,
+        width: Pixels,
+        colors: &Tokens,
+        cx: &mut Context<TournamentsView>,
+    ) -> impl IntoElement {
+        let glow = self.series_tone(colors);
+        // The whole picture, uncut, leads the head like the cover of the event,
+        // and the name stands beside it: organisers draw banners with lettering
+        // of their own, which no text can share the place with. Behind it all
+        // lies a blur of the same picture, so the head takes on its colours.
+        let pictured = self.banner.is_some() && !narrow;
+        let cover = self.banner.as_ref().filter(|_| !narrow).map(|src| {
+            // A wide banner gets smaller before the name runs out of room.
+            crate::http::pictures::poster(src.clone(), px(HERO_HEIGHT), px(520.).min(width * 0.4))
+                .flex_none()
+                .rounded(colors.radius("md"))
+                .object_fit(ObjectFit::Contain)
+        });
+        let glow_of_cover = self.banner.as_ref().filter(|_| !narrow).map(|src| {
+            let corner = colors.radius("md");
+            div()
+                .absolute()
+                .inset_0()
+                .child(crate::http::pictures::backdrop(src.clone()).rounded_t(corner))
+                .child(
+                    div()
+                        .absolute()
+                        .inset_0()
+                        .rounded_t(corner)
+                        .bg(linear_gradient(
+                            90.,
+                            linear_color_stop(colors.surface.opacity(0.72), 0.),
+                            linear_color_stop(colors.surface.opacity(0.94), 1.),
+                        )),
+                )
+        });
         let has_actions = !self.entry.is_empty() || !self.logged_in;
-        let head = div()
-            .flex()
-            .flex_col()
-            .flex_1()
-            .min_w_0()
-            .gap(px(6.))
-            .child(
-                div()
-                    .flex()
-                    .flex_wrap()
-                    .items_center()
-                    .gap_x(px(10.))
-                    .gap_y(px(6.))
-                    .min_h(px(20.))
-                    .child(
-                        div()
-                            .px(px(6.))
-                            .py(px(1.))
-                            .rounded(colors.radius("sm"))
-                            .text_size(px(11.))
-                            .font_weight(FontWeight(650.))
-                            .text_color(if official {
-                                colors.color("ok-text")
-                            } else {
-                                colors.muted
-                            })
-                            .bg(if official {
-                                colors.ok.opacity(0.14)
-                            } else {
-                                colors.surface_raised
-                            })
-                            .child(t(present::category_key(self.category)).to_uppercase()),
-                    )
-                    .when(!self.series.is_empty(), |node| {
-                        let tone = match self.series_colour {
-                            SeriesColour::Green => colors.color("ok-text"),
-                            SeriesColour::Red => colors.color("error-text"),
-                            _ => present::series_tone(self.series_colour, colors.muted, colors),
-                        };
-                        node.child(
-                            div()
-                                .text_size(px(11.))
-                                .font_weight(FontWeight(650.))
-                                .text_color(tone)
-                                .child(self.series.to_uppercase()),
-                        )
-                    })
-                    .child(match self.opens_hint.clone() {
-                        Some(hint) => status_dot
-                            .id("tournament-status")
-                            .tooltip(move |window, cx| {
-                                gpui_kit::component::tooltip::Tooltip::new(hint.clone())
-                                    .build(window, cx)
-                            })
-                            .into_any_element(),
-                        None => status_dot.into_any_element(),
-                    }),
-            )
-            .child(
-                div()
-                    .id("tournament-name")
-                    .role(Role::Heading)
-                    .aria_level(2)
-                    .aria_label(self.name.clone())
-                    .text_size(if narrow_hero { px(24.) } else { px(30.) })
-                    .line_height(if narrow_hero { px(29.) } else { px(35.) })
-                    .font_weight(FontWeight::BOLD)
-                    .child(self.name.clone()),
-            );
         div()
             .relative()
-            .overflow_hidden()
             .flex()
-            .flex_col()
-            .justify_end()
-            // Room for a banner's artwork to be seen at all.
-            .min_h(px(if self.banner.is_some() { 176. } else { 132. }))
-            .gap(colors.space(3))
+            .items_center()
             .px(colors.space(3) * 2.)
-            .pt(px(28.))
-            .pb(px(20.))
-            // The series colour glows from the top right corner.
-            .bg(linear_gradient(
-                50.,
-                linear_color_stop(colors.surface, 0.4),
-                linear_color_stop(colors.surface.blend(tone_for_series.opacity(0.13)), 1.),
-            ))
-            // Whole rather than cropped: a banner is drawn for the website, at
-            // anything from 2:1 to more than 4:1, with artwork over all of it.
-            // Dimmed, so the title in front reads whatever the artwork is.
-            .children(
-                self.banner
-                    .as_ref()
-                    .map(|src| crate::http::pictures::banner(src.clone(), 0.78, 0.28)),
-            )
+            .py(px(18.))
+            .map(|head| {
+                if pictured {
+                    return head.overflow_hidden();
+                }
+                // The series colour glows from the top right corner.
+                head.bg(linear_gradient(
+                    50.,
+                    linear_color_stop(colors.surface, 0.4),
+                    linear_color_stop(colors.surface.blend(glow.opacity(0.1)), 1.),
+                ))
+            })
+            .children(glow_of_cover)
+            .children(cover.map(|cover| div().relative().flex_none().mr(px(24.)).child(cover)))
             .child(
                 div()
                     .relative()
+                    .flex_1()
+                    .min_w_0()
                     .flex()
                     .flex_wrap()
-                    .items_end()
+                    .items_center()
                     .gap_x(colors.space(3) * 2.)
                     .gap_y(colors.space(3))
-                    .child(head)
-                    .when(has_actions && !narrow_hero, |row| {
-                        row.child(self.entry_buttons(colors, cx))
-                    }),
+                    .justify_between()
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w(px(260.))
+                            .child(
+                                div()
+                                    .id("tournament-name")
+                                    .role(Role::Heading)
+                                    .aria_level(2)
+                                    .aria_label(self.name.clone())
+                                    .text_size(if narrow { px(22.) } else { px(28.) })
+                                    .line_height(if narrow { px(28.) } else { px(34.) })
+                                    .when(pictured, |title| title.line_clamp(2))
+                                    .font_weight(FontWeight::BOLD)
+                                    .child(self.name.clone()),
+                            )
+                            .child(self.facts(colors, cx).mt(px(8.))),
+                    )
+                    .when(has_actions, |row| row.child(self.entry_buttons(colors, cx))),
             )
-            .child(self.stage(colors))
-            .when(has_actions && narrow_hero, |hero| {
-                hero.child(div().relative().child(self.entry_buttons(colors, cx)))
-            })
+    }
+
+    /// Where the event and the reader stand, in a few words.
+    fn standing(
+        &self,
+        colors: &Tokens,
+        cx: &mut Context<TournamentsView>,
+    ) -> Option<Stateful<Div>> {
+        // Being in it is what the button to leave says already.
+        let entered = t("tournaments.next.in");
+        let Some(next) = self
+            .next
+            .as_ref()
+            .filter(|next| next.title != entered || !next.detail.is_empty())
+        else {
+            // Nothing to add, and still the reader should see how far it is.
+            let (status, tone) = present::status(self.status, false, false, colors);
+            return Some(
+                present::status_dot(t(status), tone, self.status == TourneyStatus::Running)
+                    .id("tournament-status"),
+            );
+        };
+        let titled = next.title != entered;
+        let tint = match next.tone {
+            _ if !titled => colors.muted,
+            Tone::Act => colors.color("warn-text"),
+            Tone::In | Tone::Go => colors.color("ok-text"),
+            Tone::Info => colors.text,
+        };
+        // Only what waits on the reader leads to where it is done: where to
+        // look is what the tabs are for.
+        let jump = Some(next)
+            .filter(|next| next.tone == Tone::Act)
+            .and_then(|next| next.jump)
+            .filter(|(_, target)| self.sections.iter().any(|(shown, _)| shown == target));
+        Some(
+            div()
+                .id("tourney-turn")
+                .role(Role::Status)
+                .aria_label(present::join_facts([
+                    next.title.clone(),
+                    next.detail.clone(),
+                ]))
+                .min_w_0()
+                .flex()
+                .items_center()
+                .gap(px(7.))
+                .child(
+                    crate::theme::icon(if titled { next.icon } else { "clock" })
+                        .size(px(14.))
+                        .flex_none()
+                        .text_color(tint),
+                )
+                .when(titled, |line| {
+                    line.child(
+                        div()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(tint)
+                            .child(next.title.clone()),
+                    )
+                })
+                .when(!next.detail.is_empty(), |line| {
+                    line.child(div().text_color(colors.text).child(next.detail.clone()))
+                })
+                .children(jump.map(|(label, target)| {
+                    crate::controls::button("tourney-turn-go")
+                        .link()
+                        .h(px(20.))
+                        .px(px(2.))
+                        .label(t(label))
+                        .on_click(cx.listener(move |this, _, _, cx| this.open_section(target, cx)))
+                })),
+        )
     }
 
     fn series_tone(&self, colors: &Tokens) -> Hsla {
@@ -675,6 +763,7 @@ impl Frame {
         present::series_tone(self.series_colour, plain, colors)
     }
 
+    /// What the reader can do with the event now.
     fn entry_buttons(&self, colors: &Tokens, cx: &mut Context<TournamentsView>) -> Div {
         div()
             .flex()
@@ -690,25 +779,19 @@ impl Frame {
                     Entry::CheckIn(false) => "tournaments.teams.undoCheckIn",
                     Entry::Withdraw => "tournaments.action.withdraw",
                 };
-                crate::controls::button(key)
-                    .h(px(34.))
+                // Leaving is as much of a button as entering, only quieter. It
+                // may stand on the picture, which must not show through.
+                let button = crate::controls::button(key)
+                    .min_w(px(200.))
+                    .h(px(48.))
+                    .text_size(px(15.))
                     .disabled(self.busy)
                     .label(t(key))
                     .when(matches!(action, Entry::SignUp), |button| {
-                        button
-                            .primary()
-                            .min_w(px(200.))
-                            .h(px(48.))
-                            .text_size(px(15.))
-                            .icon(IconName::Plus)
+                        button.primary().icon(IconName::Plus)
                     })
                     .when(matches!(action, Entry::CheckIn(true)), |button| {
-                        button
-                            .primary()
-                            .min_w(px(200.))
-                            .h(px(48.))
-                            .text_size(px(15.))
-                            .icon(IconName::Check)
+                        button.primary().icon(IconName::Check)
                     })
                     .on_click(cx.listener(move |this, _, window, cx| match action {
                         Entry::SignUp => this.launch_signup(&tournament_id, window, cx),
@@ -725,11 +808,19 @@ impl Frame {
                             },
                             cx,
                         ),
-                    }))
+                    }));
+                div()
+                    .rounded(colors.radius("md"))
+                    .bg(colors.surface_raised)
+                    .child(button)
             }))
             .when(!self.logged_in, |node| {
                 node.child(
                     div()
+                        .px(px(10.))
+                        .py(px(6.))
+                        .rounded(colors.radius("md"))
+                        .bg(colors.surface)
                         .text_size(px(12.))
                         .text_color(colors.muted)
                         .child(t("tournaments.action.signInFirst")),
@@ -737,188 +828,69 @@ impl Frame {
             })
     }
 
-    fn stage(&self, colors: &Tokens) -> Stateful<Div> {
-        let active = match self.status {
-            TourneyStatus::Signup | TourneyStatus::Unknown => 0,
-            TourneyStatus::Draft | TourneyStatus::Drafted => 1,
-            TourneyStatus::Running => 2,
-            TourneyStatus::Finished => 3,
-        };
-        let labels = [
-            "tournaments.stage.signups",
-            if self.draft {
-                "tournaments.stage.draft"
-            } else {
-                "tournaments.stage.teams"
-            },
-            Section::Bracket.label(self.rounds),
-            "tournaments.stage.results",
-        ];
-        div()
-            .id("tourney-stage")
-            .relative()
-            .role(Role::List)
-            .aria_label(t("tournaments.stage.label"))
-            .flex()
-            .items_center()
-            .gap(colors.space(2))
-            .children(labels.into_iter().enumerate().map(|(index, key)| {
-                let foreground = if index == active {
-                    colors.text
-                } else if index < active {
-                    colors.muted
-                } else {
-                    colors.subtle
-                };
-                let done = colors.muted.blend(self.series_tone(colors).opacity(0.6));
-                let ahead = colors.text.opacity(0.28);
-                let dot = match index.cmp(&active) {
-                    std::cmp::Ordering::Less => done,
-                    std::cmp::Ordering::Equal => colors.accent,
-                    std::cmp::Ordering::Greater => ahead,
-                };
-                div()
-                    .id(key)
-                    .role(Role::ListItem)
-                    .aria_label(t(key))
-                    .flex()
-                    .min_w_0()
-                    .items_center()
-                    .gap(colors.space(2))
-                    .when(index > 0, |step| {
-                        step.child(
-                            div()
-                                .w(px(28.))
-                                .min_w(px(8.))
-                                .h(px(1.))
-                                .bg(if index <= active { done } else { ahead }),
-                        )
-                    })
-                    .child(
-                        div()
-                            .size(px(8.))
-                            .flex_none()
-                            .rounded_full()
-                            .border_1()
-                            .border_color(dot)
-                            .when(index <= active, |marker| marker.bg(dot))
-                            .when(index == active, |marker| {
-                                marker.shadow(vec![BoxShadow {
-                                    color: dot.opacity(0.22),
-                                    offset: point(px(0.), px(0.)),
-                                    blur_radius: px(0.),
-                                    spread_radius: px(3.),
-                                    inset: false,
-                                }])
-                            }),
-                    )
-                    .child(
-                        div()
-                            .text_size(px(12.))
-                            .line_height(px(17.))
-                            .min_w_0()
-                            .truncate()
-                            .text_color(foreground)
-                            .when(index == active, |label| {
-                                label.font_weight(FontWeight::SEMIBOLD)
-                            })
-                            .child(t(key)),
-                    )
-            }))
-    }
-
-    fn facts(&self, colors: &Tokens) -> Div {
-        let label = |key| {
+    /// The facts in one line: a picture each, and its name on hover.
+    fn facts(&self, colors: &Tokens, cx: &mut Context<TournamentsView>) -> Div {
+        let fact = |id: &'static str, picture: &'static str| {
+            let name = t(id);
             div()
-                .text_size(px(11.))
-                .line_height(px(16.))
-                .font_weight(FontWeight(650.))
-                .text_color(colors.subtle)
-                .child(t(key).to_uppercase())
-        };
-        let fact = || {
-            div()
+                .id(id)
+                .aria_label(name.clone())
                 .flex()
-                .flex_col()
+                .items_center()
                 .min_w_0()
-                .gap(px(3.))
-                .px(colors.space(4))
+                .gap(px(6.))
+                .tooltip(move |window, cx| {
+                    gpui_kit::component::tooltip::Tooltip::new(name.clone()).build(window, cx)
+                })
+                .child(
+                    crate::theme::icon(picture)
+                        .size(px(14.))
+                        .flex_none()
+                        .text_color(colors.muted),
+                )
         };
         div()
+            .relative()
             .flex()
             .flex_wrap()
-            .items_start()
-            .gap_y(colors.space(3))
-            .px(colors.space(3) * 2.)
-            .py(px(14.))
-            .border_b_1()
-            .border_color(colors.border)
-            .bg(colors.surface.blend(colors.bg.opacity(0.45)))
+            .items_center()
+            .gap_x(px(18.))
+            .gap_y(px(4.))
+            .text_size(px(13.))
+            .line_height(px(20.))
+            .text_color(colors.muted)
+            .children(self.standing(colors, cx))
             .children(
                 self.facts
                     .iter()
-                    .filter(|(_, value)| !value.is_empty())
-                    .enumerate()
-                    .map(|(index, (key, value))| {
-                        fact()
-                            .when(index == 0, |item| item.pl_0())
-                            .when(index > 0, |item| {
-                                item.border_l_1().border_color(colors.border)
-                            })
-                            .child(label(key))
-                            .child(
-                                div()
-                                    .flex()
-                                    .items_baseline()
-                                    .gap(colors.space(2))
-                                    .text_size(px(15.))
-                                    .line_height(px(22.))
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .when(*key == "tournaments.overview.prize", |value| {
-                                        value.text_color(colors.color("warn-text"))
-                                    })
-                                    .child(value.clone())
-                                    .when(*key == "tournaments.section.players", |value| {
-                                        value.children(self.team_count.as_ref().map(|count| {
-                                            div()
-                                                .text_size(px(12.))
-                                                .font_weight(FontWeight::MEDIUM)
-                                                .text_color(colors.muted)
-                                                .child(count.clone())
-                                        }))
-                                    }),
-                            )
-                    }),
+                    .map(|&(picture, name, ref value)| fact(name, picture).child(value.clone())),
             )
             .when(!self.streams.is_empty(), |facts| {
                 facts.child(
-                    fact()
-                        .border_l_1()
-                        .border_color(colors.border)
-                        .child(label("tournaments.overview.streams"))
-                        .child(
-                            div().flex().flex_wrap().gap(colors.space(1)).children(
-                                self.streams
-                                    .iter()
-                                    .enumerate()
-                                    .filter_map(|(index, stream)| {
-                                        let url = shared::https_url(&stream.url)?;
-                                        let label = stream_label(&url);
-                                        let title = if stream.info.is_empty() {
-                                            url.clone()
-                                        } else {
-                                            format!("{}\n{url}", stream.info)
-                                        };
-                                        Some(
-                                            crate::controls::button(("tourney-stream", index))
-                                                .link()
-                                                .icon(IconName::Play)
-                                                .label(label)
-                                                .tooltip(title)
-                                                .on_click(move |_, _, cx| cx.open_url(&url)),
-                                        )
-                                    }),
-                            ),
+                    fact("tournaments.overview.streams", "eye")
+                        .flex_wrap()
+                        .children(
+                            self.streams
+                                .iter()
+                                .enumerate()
+                                .filter_map(|(index, stream)| {
+                                    let url = shared::https_url(&stream.url)?;
+                                    let label = stream_label(&url);
+                                    let title = if stream.info.is_empty() {
+                                        url.clone()
+                                    } else {
+                                        format!("{}\n{url}", stream.info)
+                                    };
+                                    Some(
+                                        crate::controls::button(("tourney-stream", index))
+                                            .link()
+                                            .h(px(20.))
+                                            .px(px(0.))
+                                            .label(label)
+                                            .tooltip(title)
+                                            .on_click(move |_, _, cx| cx.open_url(&url)),
+                                    )
+                                }),
                         ),
                 )
             })
@@ -930,14 +902,19 @@ impl Frame {
         colors: &Tokens,
         cx: &mut Context<TournamentsView>,
     ) -> Stateful<Div> {
+        // A band of its own: the way around the event is what a reader comes
+        // back to, so it weighs more than the facts above it.
         div()
             .id("tourney-sections")
+            .bg(colors.surface_raised)
+            .border_t_1()
             .role(Role::TabList)
             .aria_label(t("tournaments.section.label"))
             .flex()
             .flex_wrap()
             .items_center()
-            .gap(colors.space(1))
+            .gap_x(colors.space(1))
+            .px(px(11.))
             .border_b_1()
             .border_color(colors.border)
             .children(
@@ -954,7 +931,14 @@ impl Frame {
                         let selected = section == active;
                         let weak = cx.weak_entity();
                         section_tab(key, selected, colors)
-                            .px(px(13.))
+                            .h(px(46.))
+                            .px(px(14.))
+                            .text_size(px(14.))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .when(selected, |tab| tab.border_color(colors.accent))
+                            .when(!selected, |tab| {
+                                tab.text_color(colors.muted.blend(colors.text.opacity(0.45)))
+                            })
                             .role(Role::Tab)
                             .aria_selected(selected)
                             .track_focus(
@@ -1254,19 +1238,10 @@ impl TournamentsView {
     }
 }
 
-fn visible_sections(
-    state: &TourneyState,
-    event: &Tourney,
-    organiser: bool,
-) -> Vec<(Section, Option<(String, bool)>)> {
+fn visible_sections(event: &Tourney, organiser: bool) -> Vec<(Section, Option<(String, bool)>)> {
     let has_teams = event.teams_are_self_organised()
         || !event.teams.is_empty()
         || sections::shows_draft(event, organiser);
-    let unread = if state.chat_rooms.is_empty() {
-        event.my_unread_count
-    } else {
-        state.unread_total()
-    };
     let mut total_vetoes = 0;
     let mut open_vetoes = 0;
     let mut owed = 0;
@@ -1300,20 +1275,11 @@ fn visible_sections(
                 Section::News if !event.news.is_empty() => {
                     Some((event.news.len().to_string(), event.unread_news() > 0))
                 }
+                // Never how many: only that somebody in there asks for the reader.
                 Section::Chat if organiser && event.chat_ping_count > 0 => {
-                    Some((event.chat_ping_count.to_string(), true))
+                    Some(("!".to_owned(), true))
                 }
-                Section::Chat if event.my_mention_count > 0 => {
-                    Some((event.my_mention_count.to_string(), true))
-                }
-                Section::Chat if unread > 0 => Some((
-                    if unread > 9 {
-                        "9+".into()
-                    } else {
-                        unread.to_string()
-                    },
-                    false,
-                )),
+                Section::Chat if event.my_mention_count > 0 => Some(("@".to_owned(), true)),
                 Section::Vetoes if !event.status.has_bracket() || total_vetoes == 0 => return None,
                 Section::Vetoes if owed > 0 => Some((format!("{open_vetoes} · {owed}"), true)),
                 Section::Vetoes if open_vetoes > 0 => Some((open_vetoes.to_string(), false)),

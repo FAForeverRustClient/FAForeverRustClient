@@ -213,8 +213,8 @@ pub(super) fn render(
         numbered("tournaments.picks.half", "count", picks.half)
     };
     let clock = d.ui.read(cx).bracket.clock.clone();
-    let mut body = panel(colors)
-        .child(heading("opponent-picks", t(heading_key)))
+    let mut body = page_panel(colors)
+        .child(panel_label("opponent-picks", t(heading_key), colors))
         .child(muted(hint, colors))
         .when(picks.unbeaten, |body| {
             body.child(muted(
@@ -289,7 +289,7 @@ pub(super) fn render(
             .px(colors.space(2))
             .py(colors.space(1))
             .when(picks.turn.as_ref() == Some(picker), |row| {
-                row.bg(colors.surface_raised)
+                row.bg(colors.surface_hover)
                     .font_weight(FontWeight::SEMIBOLD)
             })
             .child(div().flex_1().child(name(picker)))
