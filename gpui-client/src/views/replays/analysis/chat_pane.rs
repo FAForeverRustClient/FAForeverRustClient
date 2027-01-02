@@ -1,6 +1,5 @@
 //! Chat tab: what each team said among themselves and what was said to
-//! everyone, in columns of their own side by side. Scrolling one takes the
-//! others along to the same moment of the game.
+//! everyone, in columns of their own side by side.
 
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -21,8 +20,8 @@ use crate::views::leaderboard::format;
 
 use super::layout::{empty_state, tab_pane, table_card, table_head};
 use super::model::{
-    chat_lanes, chat_senders, format_chat_time, is_transfer_message, line_at, player_color_hsla,
-    team_title, time_at, ChatIndex, ChatLane, ChatSender,
+    chat_lanes, chat_senders, format_chat_time, is_transfer_message, player_color_hsla, two_teams,
+    ChatIndex, ChatLane, ChatSender,
 };
 use super::{multi_select_popover, select_dropdown, ReplayInsightsDialog};
 
@@ -46,9 +45,6 @@ pub(super) struct ChatPane {
     filter: Option<(ReplayChatTransfers, String, Vec<String>)>,
     lanes: Vec<Lane>,
     senders: Vec<ChatSender>,
-    /// The lane last under the pointer, and the scroll position the others
-    /// were last brought in line with.
-    leader: Option<(ChatLane, usize, Pixels)>,
 }
 
 #[derive(Clone)]
@@ -56,58 +52,8 @@ struct Lane {
     id: ChatLane,
     /// Positions in `details.chat_messages`.
     rows: Rc<Vec<usize>>,
-    /// When each row was said, in seconds.
-    times: Rc<Vec<u32>>,
     /// Only the rows in view are drawn: a replay can hold 20,000 lines.
     list: ListState,
-}
-
-impl ChatPane {
-    /// The lane under the pointer leads from where it is now. Nothing moves
-    /// until it is scrolled.
-    fn lead(&mut self, id: ChatLane) {
-        if self.leader.is_some_and(|(leader, _, _)| leader == id) {
-            return;
-        }
-        if let Some(lane) = self.lanes.iter().find(|lane| lane.id == id) {
-            let top = lane.list.logical_scroll_top();
-            self.leader = Some((id, top.item_ix, top.offset_in_item));
-        }
-    }
-
-    /// Scroll the other lanes to the moment at the top of the leading one,
-    /// when that one has moved.
-    fn follow_leader(&mut self) {
-        let Some((id, ix, offset)) = self.leader else {
-            return;
-        };
-        let Some(lane) = self.lanes.iter().find(|lane| lane.id == id) else {
-            self.leader = None;
-            return;
-        };
-        let top = lane.list.logical_scroll_top();
-        if (top.item_ix, top.offset_in_item) == (ix, offset) {
-            return;
-        }
-        let height = |lane: &Lane, ix: usize| {
-            lane.list
-                .bounds_for_item(ix)
-                .map_or(0., |bounds| f32::from(bounds.size.height))
-        };
-        let share = match height(lane, top.item_ix) {
-            height if height > 0. => f32::from(top.offset_in_item) / height,
-            _ => 0.,
-        };
-        let moment = time_at(&lane.times, top.item_ix, share);
-        for other in self.lanes.iter().filter(|other| other.id != id) {
-            let (item_ix, share) = line_at(&other.times, moment);
-            other.list.scroll_to(ListOffset {
-                item_ix,
-                offset_in_item: px(share * height(other, item_ix)),
-            });
-        }
-        self.leader = Some((id, top.item_ix, top.offset_in_item));
-    }
 }
 
 impl ReplayInsightsDialog {
@@ -142,7 +88,6 @@ impl ReplayInsightsDialog {
             filter: None,
             lanes: Vec::new(),
             senders: Vec::new(),
-            leader: None,
         }
     }
 
@@ -187,15 +132,12 @@ impl ReplayInsightsDialog {
                 .into_iter()
                 .map(|(id, rows)| Lane {
                     id,
-                    times: Rc::new(rows.iter().map(|&ix| messages[ix].time_seconds).collect()),
                     list: ListState::new(rows.len(), ListAlignment::Top, px(400.)),
                     rows: Rc::new(rows),
                 })
                 .collect();
-            pane.leader = None;
             pane.filter = Some(filter);
         }
-        pane.follow_leader();
         let lanes = pane.lanes.clone();
         let teams = pane.teams.clone();
         let player_colors = pane.colors.clone();
@@ -307,7 +249,6 @@ impl ReplayInsightsDialog {
             .into_iter()
             .enumerate()
             .map(|(lane_ix, lane)| {
-                let id = lane.id;
                 lane_card(
                     lane_ix,
                     lane,
@@ -316,12 +257,6 @@ impl ReplayInsightsDialog {
                     player_colors.clone(),
                     cx,
                 )
-                .id(("replay-chat-lane-card", lane_ix))
-                .on_hover(cx.listener(move |dialog, hovered: &bool, _, _| {
-                    if let Some(pane) = dialog.chat_pane.as_mut().filter(|_| *hovered) {
-                        pane.lead(id);
-                    }
-                }))
                 .into_any_element()
             })
             .collect();
@@ -361,7 +296,13 @@ fn lane_card(
     cx: &App,
 ) -> Div {
     let colors = tokens(cx).clone();
-    let Lane { id, rows, list, .. } = lane;
+    let Lane { id, rows, list } = lane;
+    // In the talk to everyone the colour of a line says whose side it is from.
+    let sides = (id == ChatLane::All)
+        .then(|| two_teams(teams.values().copied()))
+        .flatten();
+    let side_colors =
+        [colors.color("faction-uef"), colors.error].map(|color| readable(color, colors.surface));
     let head = table_head(&colors)
         .justify_between()
         .child(
@@ -385,12 +326,13 @@ fn lane_card(
             };
             let name_color = player_colors
                 .get(&message.sender)
+                .filter(|_| id != ChatLane::All)
                 .map_or(colors.text, |color| readable(*color, colors.surface));
-            // In the talk to everyone it matters whose side the line is from.
-            let team = (id == ChatLane::All)
-                .then(|| teams.get(&message.sender).copied())
-                .flatten()
-                .filter(|team| *team > 1);
+            let side_color = sides.and_then(|sides| {
+                let team = teams.get(&message.sender)?;
+                let side = sides.iter().position(|side| side == team)?;
+                Some(side_colors[side])
+            });
             div()
                 .id(("replay-chat-row", lane_ix * 1_000_000 + ix))
                 .w_full()
@@ -401,8 +343,8 @@ fn lane_card(
                     div()
                         .flex()
                         .flex_col()
-                        .gap(px(4.))
-                        .pb(px(4.))
+                        .gap(px(2.))
+                        .pb(px(3.))
                         .when(heading, |line| {
                             line.child(
                                 div()
@@ -418,13 +360,6 @@ fn lane_card(
                                             .text_color(name_color)
                                             .child(message.sender.clone()),
                                     )
-                                    .children(team.map(|team| {
-                                        div()
-                                            .flex_none()
-                                            .text_size(px(11.))
-                                            .text_color(colors.muted)
-                                            .child(team_title(team))
-                                    }))
                                     .child(div().flex_1())
                                     .child(
                                         div()
@@ -439,11 +374,8 @@ fn lane_card(
                         .child(
                             div()
                                 .w_full()
-                                .px(px(10.))
-                                .py(px(5.))
-                                .rounded(colors.radius("md"))
-                                .bg(colors.surface_raised)
                                 .text_size(px(13.))
+                                .when_some(side_color, |text, color| text.text_color(color))
                                 .when(is_transfer_message(&message.message), |text| {
                                     text.text_color(colors.muted)
                                 })

@@ -655,30 +655,6 @@ pub fn chat_lanes(
     lanes.into_iter().collect()
 }
 
-/// The moment a list of lines is scrolled to: `share` of the way through line
-/// `ix`, on the way to the next line's time.
-pub fn time_at(times: &[u32], ix: usize, share: f32) -> f32 {
-    let Some(&from) = times.get(ix) else {
-        return times.last().map_or(0., |&time| time as f32);
-    };
-    let to = times.get(ix + 1).copied().unwrap_or(from);
-    from as f32 + share.clamp(0., 1.) * to.saturating_sub(from) as f32
-}
-
-/// The other way round: the line a list shows at a moment, and how far
-/// through it.
-pub fn line_at(times: &[u32], moment: f32) -> (usize, f32) {
-    let after = times.partition_point(|&time| time as f32 <= moment);
-    let Some(ix) = after.checked_sub(1) else {
-        return (0, 0.);
-    };
-    let from = times[ix] as f32;
-    let share = times
-        .get(ix + 1)
-        .map_or(0., |&to| (moment - from) / (to as f32 - from).max(1.));
-    (ix, share.clamp(0., 1.))
-}
-
 /// `1:23:45`, the way replay chat stamps a line.
 pub fn format_chat_time(seconds: u32) -> String {
     let h = seconds / 3600;
@@ -1976,18 +1952,6 @@ mod tests {
             "Random Position Groups"
         );
         assert_eq!(spaced_words("dynamic_spawn"), "Dynamic spawn");
-    }
-
-    #[test]
-    fn chat_columns_meet_at_the_same_moment() {
-        let (one, other) = ([10, 20, 40], [0, 30, 50]);
-        assert_eq!(time_at(&one, 1, 0.5), 30.);
-        assert_eq!(line_at(&other, 30.), (1, 0.));
-        assert_eq!(line_at(&other, 40.), (1, 0.5));
-        // Before the first line and after the last.
-        assert_eq!(line_at(&one, 5.), (0, 0.));
-        assert_eq!(line_at(&one, 90.), (2, 0.));
-        assert_eq!(time_at(&one, 9, 0.), 40.);
     }
 
     #[test]

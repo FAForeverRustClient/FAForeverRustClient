@@ -99,6 +99,8 @@ impl ActivityChartState {
         }
     }
 
+    /// `height` is the plot's, or with `zoomed` what the plot and the readout
+    /// under it share: there both are to be seen at once.
     pub fn render(
         &mut self,
         analysis: &ReplayAnalysis,
@@ -114,6 +116,14 @@ impl ActivityChartState {
                 .into_any_element();
         }
 
+        let height = if zoomed {
+            let shown = self.shown_players();
+            let cards = mirror_rows(&shown).len();
+            let readout = 40. + cards as f32 * (card_height(card_lines(cards, true)) + 8.);
+            (height - readout).max(240.)
+        } else {
+            height
+        };
         let total_ticks = analysis.ticks.max(1);
         let peak = self.peak.max(1);
         let grid_values: Vec<u32> = [0.0_f64, 0.25, 0.5, 0.75, 1.0]
@@ -309,6 +319,14 @@ impl ActivityChartState {
         .into_any_element()
     }
 
+    fn shown_players(&self) -> Vec<AnalysedPlayer> {
+        self.players
+            .iter()
+            .filter(|player| !self.hidden.contains(&player.source))
+            .cloned()
+            .collect()
+    }
+
     /// The minute under the cursor: a card per player with the units and
     /// commands they ordered most. The cards keep their size and the kinds
     /// their order, so that nothing moves from one minute to the next but the
@@ -339,18 +357,9 @@ impl ActivityChartState {
             ],
         );
 
-        let shown: Vec<AnalysedPlayer> = self
-            .players
-            .iter()
-            .filter(|player| !self.hidden.contains(&player.source))
-            .cloned()
-            .collect();
+        let shown = self.shown_players();
         let pairs = mirror_rows(&shown);
-        let lines = match pairs.len() {
-            0..=2 => 4,
-            3..=4 => 3,
-            _ => 2,
-        };
+        let lines = card_lines(pairs.len(), zoomed);
         // Half the chart's width less a card's padding and the name.
         let width = self
             .bounds
@@ -359,7 +368,7 @@ impl ActivityChartState {
         let room = (width - 8.) / 2. - 16. - NAME_WIDTH - 10.;
         let per_line = (((room + CHIP_GAP) / (CHIP_WIDTH + CHIP_GAP)) as usize).max(2);
         let places = per_line * lines;
-        let card_height = 16. + lines as f32 * (CHIP_HEIGHT + CHIP_GAP) - CHIP_GAP;
+        let card_height = card_height(lines);
         let line =
             |ix: usize| {
                 let player = &shown[ix];
@@ -459,6 +468,22 @@ impl ActivityChartState {
             )
             .children(rows)
     }
+}
+
+/// Lines of pictures on a player's card, by how many rows of cards there are.
+/// The enlarged view has wider cards and less height to spare.
+fn card_lines(rows: usize, zoomed: bool) -> usize {
+    match (rows, zoomed) {
+        (0..=2, false) => 4,
+        (3..=4, false) => 3,
+        (0..=4, true) | (_, false) => 2,
+        (_, true) => 1,
+    }
+}
+
+/// Never lower than the player's name and count beside the pictures.
+fn card_height(lines: usize) -> f32 {
+    (16. + lines as f32 * (CHIP_HEIGHT + CHIP_GAP) - CHIP_GAP).max(56.)
 }
 
 /// What an order in the readout was for.
