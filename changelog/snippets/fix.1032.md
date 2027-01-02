@@ -1,0 +1,1 @@
+- Wide mod pictures fill their frame in the mod vault instead of being squeezed into a square.
