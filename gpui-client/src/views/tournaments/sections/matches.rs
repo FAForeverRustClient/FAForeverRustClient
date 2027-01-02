@@ -630,11 +630,11 @@ fn scoreboard(
             .flex_col()
             .when(slot == 1, |side| side.items_end().text_right())
             .child(
-                // The avatars stand on the inside, next to the score.
+                // The names stand next to the score, the avatars outside them.
                 div()
                     .max_w_full()
                     .flex()
-                    .when(slot == 1, |line| line.flex_row_reverse())
+                    .when(slot == 2, |line| line.flex_row_reverse())
                     .items_center()
                     .gap(px(10.))
                     .children(
@@ -718,8 +718,8 @@ fn detail(
     let masked = d.display.masked(m);
     let busy = match_busy(&state.tourney, m);
     let steps = next_steps(event, m, &state.tourney, d, organiser, cx);
-    // The vetoes have the wide column, the games and who played stand beside
-    // them. Without vetoes those two share the width.
+    // The vetoes come first over the whole width, below them the games beside
+    // who played them.
     let vetoes = has_veto(event, m).then(|| {
         if masked {
             muted(t("tournaments.display.vetoHidden"), colors)
@@ -727,10 +727,9 @@ fn detail(
             veto_panel(event, m, state, d, organiser, armed, cx)
         }
     });
-    let wide = vetoes.is_some() && !d.narrow;
-    let beside = [
-        games_section(event, m, d),
-        players_section(event, m, &state.tourney, d, wide, cx),
+    let played = [
+        games_section(event, m, state, d, cx),
+        players_section(event, m, &state.tourney, d, cx),
     ]
     .into_iter()
     .flatten()
@@ -742,37 +741,9 @@ fn detail(
             body.child(actions(colors).children(steps))
         })
         .children(pending_report(event, m, d, busy))
-        .when(vetoes.is_some() || !beside.is_empty(), |body| {
-            body.child(
-                div()
-                    .flex()
-                    .items_start()
-                    .gap(px(16.))
-                    .when(d.narrow, |parts| parts.flex_col())
-                    .children(vetoes.map(|vetoes| {
-                        if d.narrow {
-                            vetoes.w_full()
-                        } else {
-                            vetoes.flex_1()
-                        }
-                    }))
-                    .when(!beside.is_empty(), |parts| {
-                        parts.child(
-                            stack(colors)
-                                .gap(px(16.))
-                                .map(|side| {
-                                    if wide {
-                                        side.w(px(440.)).flex_none()
-                                    } else if d.narrow {
-                                        side.w_full()
-                                    } else {
-                                        side.flex_1()
-                                    }
-                                })
-                                .children(beside),
-                        )
-                    }),
-            )
+        .children(vetoes)
+        .when(!played.is_empty(), |body| {
+            body.child(side_by_side(d).children(played.into_iter().map(|part| part.flex_1())))
         })
         .when(organiser, |body| {
             body.children(organiser_section(event, m, d, busy))
@@ -949,21 +920,31 @@ fn pending_report(
     )
 }
 
-/// The games played, and the replays no game in the table has already.
-fn games_section(event: &Tourney, m: &TourneyMatch, d: &DetailContext<'_>) -> Option<Div> {
+/// Parts of the details next to each other, or below each other in a window too
+/// narrow for that.
+fn side_by_side(d: &DetailContext<'_>) -> Div {
+    div()
+        .flex()
+        .gap(px(16.))
+        .when(d.narrow, |parts| parts.flex_col())
+}
+
+/// The games played, and the replays no game in the table has already: a line
+/// each, their buttons under each other.
+fn games_section(
+    event: &Tourney,
+    m: &TourneyMatch,
+    state: &AppState,
+    d: &DetailContext<'_>,
+    cx: &App,
+) -> Option<Div> {
     let colors = d.colors;
     if d.display.masked(m) {
         return None;
     }
-    let listed = |id: &String| m.games.iter().any(|game| game.replay == *id);
-    let replays = [
-        ("tournaments.matches.replays", &m.replay_ids),
-        ("tournaments.matches.drawReplays", &m.draw_replay_ids),
-    ]
-    .map(|(key, ids)| {
-        let uids = ids
-            .iter()
-            .filter(|id| !listed(id))
+    let uids = |ids: &[String]| {
+        ids.iter()
+            .filter(|id| !m.games.iter().any(|game| game.replay == **id))
             .filter_map(|id| {
                 id.chars()
                     .filter(char::is_ascii_digit)
@@ -972,61 +953,111 @@ fn games_section(event: &Tourney, m: &TourneyMatch, d: &DetailContext<'_>) -> Op
                     .ok()
                     .filter(|&uid| uid > 0)
             })
-            .collect::<Vec<_>>();
-        (key, uids)
-    });
-    if m.games.is_empty() && replays.iter().all(|(_, uids)| uids.is_empty()) {
+            .collect::<Vec<_>>()
+    };
+    let (decided, draws) = (uids(&m.replay_ids), uids(&m.draw_replay_ids));
+    if m.games.is_empty() && decided.is_empty() && draws.is_empty() {
         return None;
     }
-    // Without games the replays are the section, and its title says so.
-    let titled = m.games.is_empty() && replays[1].1.is_empty();
-    let title = if titled {
-        t("tournaments.matches.replays")
-    } else {
-        t("tournaments.stats.games")
-    };
+    // One replay for each point scored: they are the games in their order, and
+    // each was played on the map the veto gave it.
+    let scored = m.score1.unwrap_or(0).max(0) + m.score2.unwrap_or(0).max(0);
+    let run = (m.veto.as_ref())
+        .filter(|_| event.veto.enabled && m.games.is_empty() && decided.len() as i32 == scored);
+    let numbered = m.games.is_empty();
+    let lines = decided
+        .into_iter()
+        .enumerate()
+        .map(|(index, uid)| {
+            let number = index as i32 + 1;
+            let label = if numbered {
+                t_args("tournaments.veto.game", &[("game", &number.to_string())])
+            } else {
+                t("tournaments.games.replay")
+            };
+            let map = run
+                .and_then(|run| game_map(event, run, number))
+                .map(|(id, _)| id);
+            (label, map, uid)
+        })
+        .chain(
+            draws
+                .into_iter()
+                .map(|uid| (t("tournaments.games.draw"), None, uid)),
+        )
+        .collect::<Vec<_>>();
     Some(
-        detail_section("match-games-heading", title, colors)
-            .when(!m.games.is_empty(), |section| {
-                section.child(games::games_table(
-                    "match-games",
-                    &games::game_lines(event, &m.games),
-                    Some(d.core),
-                    colors,
-                ))
-            })
-            .children(
-                replays
-                    .into_iter()
-                    .filter(|(_, uids)| !uids.is_empty())
-                    .map(|(key, uids)| {
-                        actions(colors)
-                            .id(key)
-                            .when(!titled, |row| row.child(muted(t(key), colors)))
-                            .children(uids.into_iter().enumerate().map(|(i, uid)| {
+        detail_section(
+            "match-games-heading",
+            t("tournaments.matches.replays"),
+            colors,
+        )
+        .when(!m.games.is_empty(), |section| {
+            section.child(games::games_table(
+                "match-games",
+                &games::game_lines(event, &m.games),
+                Some(d.core),
+                colors,
+            ))
+        })
+        .when(!lines.is_empty(), |section| {
+            section.child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .children(
+                        lines
+                            .into_iter()
+                            .enumerate()
+                            .map(|(index, (label, map, uid))| {
                                 let core = d.core.clone();
-                                button(("watch-replay", i), uid.to_string())
-                                    .icon(crate::theme::icon("play").size(px(13.)))
-                                    .accessibility_label(crate::i18n::label(
-                                        "tournaments.matches.watchReplay",
-                                    ))
-                                    .on_click(move |_, _, cx| {
-                                        core.read(cx).dispatch(ReplayCommand::WatchVault { uid })
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap(px(16.))
+                                    .h(px(48.))
+                                    .text_size(px(13.))
+                                    .when(index > 0, |line| {
+                                        line.border_t_1().border_color(colors.border)
                                     })
-                            }))
-                    }),
-            ),
+                                    .child(
+                                        div()
+                                            .w(px(80.))
+                                            .flex_none()
+                                            .truncate()
+                                            .font_weight(FontWeight::SEMIBOLD)
+                                            .child(label),
+                                    )
+                                    .child(div().flex_1().min_w_0().children(
+                                        map.map(|id| map_line(event, id, px(36.), state, d, cx)),
+                                    ))
+                                    .child(
+                                        button(("watch-replay", index), uid.to_string())
+                                            .w(px(140.))
+                                            .flex_none()
+                                            .icon(crate::theme::icon("play").size(px(13.)))
+                                            .accessibility_label(crate::i18n::label(
+                                                "tournaments.matches.watchReplay",
+                                            ))
+                                            .on_click(move |_, _, cx| {
+                                                core.read(cx)
+                                                    .dispatch(ReplayCommand::WatchVault { uid })
+                                            }),
+                                    )
+                            }),
+                    ),
+            )
+        }),
     )
 }
 
-/// Who plays for the two teams, side by side or `stacked` in a narrow column. In a 1v1 the scoreboard has said
+/// Who plays for the two teams, side by side. In a 1v1 the scoreboard has said
 /// it all.
 fn players_section(
     event: &Tourney,
     m: &TourneyMatch,
     state: &TourneyState,
     d: &DetailContext<'_>,
-    stacked: bool,
     cx: &App,
 ) -> Option<Div> {
     if event.team_size == 1 {
@@ -1043,71 +1074,58 @@ fn players_section(
             t("tournaments.section.players"),
             colors,
         )
-        .child(
-            div()
-                .flex()
-                .items_start()
-                .gap(px(24.))
-                .when(stacked, |teams| teams.flex_col())
-                .children(teams.into_iter().enumerate().map(|(side, team)| {
-                    let players = team.map(|team| event.members(team)).unwrap_or_default();
-                    let empty = team.is_some() && players.is_empty();
-                    div()
-                        .map(|side| {
-                            if stacked {
-                                side.w_full()
-                            } else {
-                                side.flex_1()
-                            }
-                        })
-                        .min_w_0()
-                        .flex()
-                        .flex_col()
-                        .children(team.map(|team| {
-                            div()
-                                .truncate()
-                                .pb(px(6.))
-                                .text_size(px(13.))
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .child(team.display_name(&event.players))
-                        }))
-                        .when(empty, |list| {
-                            list.child(muted(t("tournaments.matches.noPlayers"), colors))
-                        })
-                        .children(players.into_iter().enumerate().map(|(index, player)| {
-                            let profile = state.profile_of(player);
-                            let captain = team.is_some_and(|team| {
-                                team.captain_id.as_deref() == Some(player.id.as_str())
-                            });
-                            div()
-                                .flex()
-                                .items_center()
-                                .gap(colors.space(2))
-                                .h(px(34.))
-                                .border_t_1()
-                                .border_color(colors.border)
-                                .text_size(px(13.))
-                                .child(div().flex_1().min_w_0().child(
-                                    shared::entrant_name_unrated(
-                                        ("match-player", side * 100 + index),
-                                        &player.name,
-                                        player.faf_id,
-                                        profile,
-                                        d.core,
-                                        cx,
-                                    ),
-                                ))
-                                .when(captain, |row| {
-                                    row.child(
-                                        muted(t("tournaments.matches.captain"), colors)
-                                            .flex_none()
-                                            .text_size(px(11.)),
-                                    )
-                                })
-                                .child(shared::rating_cell(profile, colors))
-                        }))
-                })),
-        ),
+        .child(div().flex().items_start().gap(px(24.)).children(
+            teams.into_iter().enumerate().map(|(side, team)| {
+                let players = team.map(|team| event.members(team)).unwrap_or_default();
+                let empty = team.is_some() && players.is_empty();
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .flex_col()
+                    .children(team.map(|team| {
+                        div()
+                            .truncate()
+                            .pb(px(6.))
+                            .text_size(px(13.))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(team.display_name(&event.players))
+                    }))
+                    .when(empty, |list| {
+                        list.child(muted(t("tournaments.matches.noPlayers"), colors))
+                    })
+                    .children(players.into_iter().enumerate().map(|(index, player)| {
+                        let profile = state.profile_of(player);
+                        let captain = team.is_some_and(|team| {
+                            team.captain_id.as_deref() == Some(player.id.as_str())
+                        });
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(colors.space(2))
+                            .h(px(34.))
+                            .border_t_1()
+                            .border_color(colors.border)
+                            .text_size(px(13.))
+                            .child(div().flex_1().min_w_0().child(shared::entrant_name_unrated(
+                                ("match-player", side * 100 + index),
+                                &player.name,
+                                player.faf_id,
+                                profile,
+                                d.core,
+                                cx,
+                            )))
+                            .when(captain, |row| {
+                                row.child(
+                                    muted(t("tournaments.matches.captain"), colors)
+                                        .flex_none()
+                                        .text_size(px(11.)),
+                                )
+                            })
+                            .child(shared::rating_cell(profile, colors))
+                    }))
+            }),
+        )),
     )
 }
 
@@ -1868,6 +1886,8 @@ fn map_veto(
     let current = run.current_turn().filter(|_| !run.done && !closed);
     let can_act = !closed && event.may_veto(m) && (organiser || turn::map_turn(event, m).is_some());
     let sides = organiser && event.may_set_veto_sides(m);
+    // With the faction veto beside it, half the width is left.
+    let halved = !d.narrow && event.faction_veto_on() && m.faction_veto.is_some();
     // A finished veto speaks through its maps.
     let note = if run.done || current.is_some() {
         None
@@ -1924,7 +1944,10 @@ fn map_veto(
                 .child(
                     div()
                         .grid()
-                        .grid_cols(even_columns(run.remaining.len(), 6))
+                        .grid_cols(even_columns(
+                            run.remaining.len(),
+                            if halved { 4 } else { 6 },
+                        ))
                         .gap(px(12.))
                         .children(run.remaining.iter().enumerate().map(|(i, map_id)| {
                             let name = maps::map_name(event, map_id);
@@ -1976,7 +1999,7 @@ fn map_veto(
                 .child(
                     div()
                         .grid()
-                        .grid_cols(even_columns(run.banned.len(), 4))
+                        .grid_cols(even_columns(run.banned.len(), if halved { 3 } else { 4 }))
                         .gap(px(12.))
                         .text_size(px(13.))
                         .children(run.banned.iter().map(|choice| {
@@ -2225,9 +2248,9 @@ fn veto_panel(
     let colors = d.colors;
     let busy = match_busy(&state.tourney, m);
     let closed = m.status == MatchStatus::Done || event.status != TourneyStatus::Running;
-    let mut body = stack(colors).gap(px(16.));
+    let mut body = side_by_side(d);
     if let Some(run) = m.veto.as_ref().filter(|_| event.veto.enabled) {
-        body = body.child(map_veto(event, m, run, state, d, (organiser, armed), cx));
+        body = body.child(map_veto(event, m, run, state, d, (organiser, armed), cx).flex_1());
     }
     if let Some(run) = m.faction_veto.as_ref().filter(|_| event.faction_veto_on()) {
         let factions_only = m.veto.is_none() || !event.veto.enabled;
@@ -2246,6 +2269,7 @@ fn veto_panel(
                 t("tournaments.faction.adminTitle"),
                 colors,
             )
+            .flex_1()
             .when(factions_only, |p| {
                 p.child(muted(t("tournaments.faction.onlyTitle"), colors))
             })
@@ -2499,7 +2523,7 @@ fn faction_game(
             .h(px(32.))
             .text_size(px(13.))
             .child(
-                div().w(px(220.)).flex_none().min_w_0().child(match player {
+                div().flex_1().min_w_0().child(match player {
                     Some(player) => shared::entrant_name_unrated(
                         ("faction-player", (game.game * 2 + slot) as usize),
                         &player.name,
@@ -2516,11 +2540,13 @@ fn faction_game(
             )
             .child(
                 div()
-                    .flex_1()
-                    .min_w_0()
+                    .flex_none()
                     .flex()
                     .items_center()
-                    .gap(px(16.))
+                    .gap(px(12.))
+                    .children(mine.and_then(|mine| named("tournaments.veto.logBan", &mine.bans)))
+                    .children(mine.and_then(|mine| named("tournaments.veto.logPick", &mine.picks)))
+                    // Last, so that the factions played stand under each other.
                     .children(played.map(|faction| faction_mark(faction, 24., cx)))
                     .when(played.is_none() && mine.is_none(), |cell| {
                         cell.child(
@@ -2532,9 +2558,7 @@ fn faction_game(
                                     colors.muted
                                 }),
                         )
-                    })
-                    .children(mine.and_then(|mine| named("tournaments.veto.logBan", &mine.bans)))
-                    .children(mine.and_then(|mine| named("tournaments.veto.logPick", &mine.picks))),
+                    }),
             )
     };
     div()
@@ -2548,7 +2572,7 @@ fn faction_game(
         )
         .child(
             div()
-                .w(px(130.))
+                .w(px(110.))
                 .flex_none()
                 .child(
                     div()

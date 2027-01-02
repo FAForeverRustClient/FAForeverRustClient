@@ -399,6 +399,9 @@ fn match_line(
             t("tournaments.bracket.notPlayed")
         } else if entry.status == MatchStatus::Live && !d.display.masked(entry) {
             t("tournaments.swiss.live")
+        } else if entry.status == MatchStatus::Done && !d.display.masked(entry) {
+            // The score says that it is over.
+            String::new()
         } else {
             matches::status(event, entry, d.display)
         };
@@ -483,6 +486,9 @@ fn lines(key: String, rows: Vec<Line>, event: &Tourney, d: &DetailContext<'_>) -
     let rated = rows
         .iter()
         .any(|line| matches!(line, Line::Match(row) if row.players.iter().any(Option::is_some)));
+    let stated = rows
+        .iter()
+        .any(|line| matches!(line, Line::Match(row) if !row.status.is_empty()));
     let palette = colors.clone();
     let ui = d.ui.clone();
     let core = d.core.clone();
@@ -637,14 +643,16 @@ fn lines(key: String, rows: Vec<Line>, event: &Tourney, d: &DetailContext<'_>) -
                                         }),
                                 ),
                         )
-                        .child(
-                            muted(status.clone(), &palette)
-                                .text_size(px(11.))
-                                .w(px(84.))
-                                .flex_none()
-                                .text_right()
-                                .truncate(),
-                        )
+                        .when(stated, |row| {
+                            row.child(
+                                muted(status.clone(), &palette)
+                                    .text_size(px(11.))
+                                    .w(px(84.))
+                                    .flex_none()
+                                    .text_right()
+                                    .truncate(),
+                            )
+                        })
                         // The place is kept, so the buttons after it line up.
                         .child(
                             div()

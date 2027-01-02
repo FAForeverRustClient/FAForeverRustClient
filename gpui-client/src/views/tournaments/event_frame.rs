@@ -113,7 +113,7 @@ pub(super) struct EventFrame {
 const PAGE_WIDTH: f32 = 1380.;
 
 /// The head of an event with a picture of its own.
-const HERO_HEIGHT: f32 = 136.;
+const HERO_HEIGHT: f32 = 120.;
 
 #[derive(Clone, Copy)]
 pub(super) struct FrameLayout {
@@ -593,31 +593,34 @@ impl Frame {
         cx: &mut Context<TournamentsView>,
     ) -> impl IntoElement {
         let glow = self.series_tone(colors);
-        // It fills the right of the head from edge to edge and fades out towards
-        // the text, never behind it: organisers draw banners with lettering and
-        // light artwork, and no dimming makes a title readable on all of them.
+        // The whole picture, uncut, leads the head like the cover of the event,
+        // and the name stands beside it: organisers draw banners with lettering
+        // of their own, which no text can share the place with. Behind it all
+        // lies a blur of the same picture, so the head takes on its colours.
         let pictured = self.banner.is_some() && !narrow;
-        let poster = self.banner.as_ref().filter(|_| !narrow).map(|src| {
-            let (from, to) = (colors.surface, colors.surface.opacity(0.));
+        let cover = self.banner.as_ref().filter(|_| !narrow).map(|src| {
+            crate::http::pictures::poster(src.clone(), px(HERO_HEIGHT), px(520.))
+                .flex_none()
+                .rounded(colors.radius("md"))
+                .object_fit(ObjectFit::Contain)
+        });
+        let glow_of_cover = self.banner.as_ref().filter(|_| !narrow).map(|src| {
+            let corner = colors.radius("md");
             div()
                 .absolute()
-                .top_0()
-                .bottom_0()
-                .right_0()
-                .w(relative(0.5))
-                .max_w(px(760.))
-                .overflow_hidden()
+                .inset_0()
+                .child(crate::http::pictures::backdrop(src.clone()).rounded_t(corner))
                 .child(
-                    crate::http::pictures::poster(src.clone(), px(HERO_HEIGHT), px(760.))
-                        .w_full()
-                        .h_full()
-                        .rounded_tr(colors.radius("md")),
+                    div()
+                        .absolute()
+                        .inset_0()
+                        .rounded_t(corner)
+                        .bg(linear_gradient(
+                            90.,
+                            linear_color_stop(colors.surface.opacity(0.72), 0.),
+                            linear_color_stop(colors.surface.opacity(0.94), 1.),
+                        )),
                 )
-                .child(div().absolute().inset_0().bg(linear_gradient(
-                    90.,
-                    linear_color_stop(from, 0.),
-                    linear_color_stop(to, 0.75),
-                )))
         });
         let has_actions = !self.entry.is_empty() || !self.logged_in;
         div()
@@ -628,7 +631,7 @@ impl Frame {
             .py(px(18.))
             .map(|head| {
                 if pictured {
-                    return head.min_h(px(HERO_HEIGHT)).overflow_hidden();
+                    return head.overflow_hidden();
                 }
                 // The series colour glows from the top right corner.
                 head.bg(linear_gradient(
@@ -637,11 +640,13 @@ impl Frame {
                     linear_color_stop(colors.surface.blend(glow.opacity(0.1)), 1.),
                 ))
             })
-            .children(poster)
+            .children(glow_of_cover)
+            .children(cover.map(|cover| div().relative().flex_none().mr(px(24.)).child(cover)))
             .child(
                 div()
                     .relative()
-                    .w_full()
+                    .flex_1()
+                    .min_w_0()
                     .flex()
                     .flex_wrap()
                     .items_center()
@@ -651,7 +656,6 @@ impl Frame {
                     .child(
                         div()
                             .flex_1()
-                            .when(pictured, |text| text.max_w(relative(0.5)))
                             .min_w(px(260.))
                             .child(
                                 div()

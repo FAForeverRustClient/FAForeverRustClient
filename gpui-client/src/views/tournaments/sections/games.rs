@@ -407,6 +407,7 @@ pub(super) fn games_table(
                         let core = core.clone();
                         button(("watch-game", index), uid.to_string())
                             .small()
+                            .w_full()
                             .accessibility_label(crate::i18n::label(
                                 "tournaments.matches.watchReplay",
                             ))
