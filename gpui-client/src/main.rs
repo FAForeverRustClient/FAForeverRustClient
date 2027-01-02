@@ -70,6 +70,23 @@ struct Startup {
 }
 impl Global for Startup {}
 
+/// The main window's title. Several development builds often run side by side,
+/// so each says which it is by its file name: `faf-map-hover-2.exe` is
+/// "map-hover-2 - FAForever Client". Releases, and a build still named as cargo
+/// names it, carry the plain title.
+fn window_title() -> String {
+    const TITLE: &str = "FAForever Client";
+    let build = cfg!(debug_assertions)
+        .then(std::env::current_exe)
+        .and_then(Result::ok)
+        .and_then(|exe| Some(exe.file_stem()?.to_str()?.to_owned()))
+        .filter(|name| name != env!("CARGO_PKG_NAME"));
+    match build {
+        Some(name) => format!("{} - {TITLE}", name.strip_prefix("faf-").unwrap_or(&name)),
+        None => TITLE.to_owned(),
+    }
+}
+
 fn main() {
     let started = std::time::Instant::now();
     // Before any other thread starts, and before anything reads a variable.
@@ -188,7 +205,7 @@ fn main() {
                 // nowhere left to fold to.
                 window_min_size: Some(size(px(560.), px(480.))),
                 titlebar: Some(TitlebarOptions {
-                    title: Some("FAForever Client".into()),
+                    title: Some(window_title().into()),
                     ..Default::default()
                 }),
                 ..Default::default()

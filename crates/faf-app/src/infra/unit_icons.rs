@@ -108,12 +108,14 @@ fn tint(rgba: &mut [u8], colour: [u8; 3]) {
     }
 }
 
-/// The two kinds of picture, as the page's addresses name them.
+/// The kinds of picture, as the page's addresses name them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 enum Kind {
     Unit,
     Strategic,
     Enhancement,
+    /// A button of the orders panel, such as move or reclaim.
+    Order,
 }
 
 /// What an address asks for: a picture, and for a strategic icon the faction
@@ -130,7 +132,10 @@ impl Picture<'_> {
     /// `unit-UEL0201`, `strategic-icon_land1_directfire` or
     /// `strategic-cybran-icon_land1_directfire`.
     fn parse(address: &str) -> Option<Picture<'_>> {
-        if let Some(key) = address.strip_prefix("enhancement-") {
+        let named = [("enhancement-", Kind::Enhancement), ("order-", Kind::Order)]
+            .into_iter()
+            .find_map(|(prefix, kind)| Some((address.strip_prefix(prefix)?, kind)));
+        if let Some((key, kind)) = named {
             if key.is_empty()
                 || !key
                     .bytes()
@@ -139,7 +144,7 @@ impl Picture<'_> {
                 return None;
             }
             return Some(Picture {
-                kind: Kind::Enhancement,
+                kind,
                 key,
                 faction: None,
             });
@@ -176,6 +181,7 @@ impl Picture<'_> {
     fn address(self) -> String {
         match (self.kind, self.faction) {
             (Kind::Enhancement, _) => format!("enhancement-{}", self.key),
+            (Kind::Order, _) => format!("order-{}", self.key),
             (Kind::Unit, _) => format!("unit-{}", self.key),
             (Kind::Strategic, None) => format!("strategic-{}", self.key),
             (Kind::Strategic, Some(index)) => {
@@ -201,6 +207,8 @@ struct Archives {
     units: BTreeMap<String, Vec<Entry>>,
     strategic: BTreeMap<String, Vec<Entry>>,
     enhancements: BTreeMap<String, Vec<Entry>>,
+    /// The buttons of the orders panel, `attack_move`.
+    orders: BTreeMap<String, Vec<Entry>>,
 }
 
 /// The pictures the install has, and where the decoded ones go.
@@ -423,6 +431,7 @@ impl Archives {
             units: BTreeMap::new(),
             strategic: BTreeMap::new(),
             enhancements: BTreeMap::new(),
+            orders: BTreeMap::new(),
         };
         // The base game first, then FAF's copies in front of it.
         for archive in sources {
@@ -470,6 +479,20 @@ impl Archives {
                     continue;
                 };
                 (&mut self.strategic, icon.to_owned())
+            } else if let Some(file) = name.strip_prefix("textures/ui/common/game/orders/") {
+                // The game mixes `attack_move` and `silo-build-nuke`.
+                let Some(order) = file
+                    .strip_suffix("_btn_up.dds")
+                    .map(|order| order.replace('-', "_"))
+                    .filter(|order| {
+                        order
+                            .bytes()
+                            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
+                    })
+                else {
+                    continue;
+                };
+                (&mut self.orders, order)
             } else if let Some(file) = name.strip_prefix("textures/ui/common/game/") {
                 let Some((folder, file)) = file.split_once('/') else {
                     continue;
@@ -546,6 +569,7 @@ impl Catalog {
         let archives = self.archives.get_or_init(|| Archives::open(&self.sources));
         let copies = match kind {
             Kind::Enhancement => archives.enhancements.get(key),
+            Kind::Order => archives.orders.get(key),
             Kind::Unit => archives.units.get(key),
             Kind::Strategic => archives.strategic.get(key),
         };
@@ -699,6 +723,10 @@ mod tests {
                     "textures/ui/common/icons/units/UAL0101_icon.dds",
                     b"not a dds either".to_vec(),
                 ),
+                (
+                    "textures/ui/common/game/orders/silo-build-nuke_btn_up.dds",
+                    dds_4x4_red(),
+                ),
             ],
         );
         let catalog = read_catalog(Some(base), Some(faf), None);
@@ -721,6 +749,7 @@ mod tests {
             png(Kind::Unit, "UAL0101").is_some(),
             "a copy in FAF's archive that does not decode falls back to the base game's"
         );
+        assert!(png(Kind::Order, "silo_build_nuke").is_some());
         assert_eq!(catalog.strategic, ["icon_land1_directfire"]);
         assert_eq!(png(Kind::Strategic, "icon_land1_directfire_over"), None);
     }

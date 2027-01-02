@@ -1,545 +1,453 @@
-//! Game statistics tab: end-of-game simulation stats rendered as grouped bar
-//! charts across four sub-tabs (Scores, Resources, Units, Build vs loss).
+//! Game stats tab: the simulation's own totals as column charts, and what each
+//! player ordered built over the whole game as lines.
 //!
-//! Ported from `ui/src/features/replays/analysis/ReplayGameStats.tsx`.
+//! A replay records orders, not their outcome: score, resources and losses
+//! are in the file once, written when the game ended. So the lines are made
+//! of the build orders, and the totals have no course.
 
 use std::cell::Cell;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::rc::Rc;
+use std::sync::{Arc, Weak};
 
-use faf_domain::state::{ReplayPlayerStats, ReplayResourceStat, ReplayUnitStat};
-use gpui_kit::component::plot::label::{truncate_text_to_width, PlotLabel, Text as PlotText};
+use faf_domain::protocol::unit_history::{UnitKind, UnitRole, UnitSummary};
+use faf_domain::state::{ReplayAnalysis, ReplayPlayerStats, ReplayResourceStat};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 
-use crate::i18n::{t, t_args};
-use crate::theme::{tokens, Tokens};
+use crate::i18n::t;
+use crate::theme::tokens;
+use crate::views::leaderboard::format;
 
-use super::model::{axis_label, stat_label_key, unit_category_token, UNIT_CATEGORIES};
+use super::layout::{empty_state, player_dot, player_pill, segment, segments, table_card};
+use super::model::{
+    axis_label, chart_players, compact_number, format_game_time, player_color_hsla,
+    sort_by_position, team_title, AnalysedPlayer, COMMAND_IDS,
+};
 use super::{chart_frame, ReplayInsightsDialog};
 
-const NORMAL_HEIGHT: f32 = 264.;
-const ZOOMED_HEIGHT: f32 = 420.;
-const PAD_LEFT: f32 = 64.;
-const PAD_RIGHT: f32 = 16.;
-const PAD_TOP: f32 = 22.;
-const PAD_BOTTOM: f32 = 40.;
-const MAX_BAR_WIDTH: f32 = 46.;
-const MAX_SLOT_WIDTH: f32 = 210.;
+const NORMAL_HEIGHT: f32 = 240.;
+const PAD_LEFT: f32 = 46.;
+const PAD_RIGHT: f32 = 14.;
+const PAD_TOP: f32 = 10.;
+const PAD_BOTTOM: f32 = 24.;
+/// Steps along a line.
+const SAMPLES: usize = 300;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub(super) enum StatsTab {
     #[default]
-    Scores,
-    Resources,
-    Units,
-    Balance,
+    Totals,
+    Course,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum BarTone {
-    Built,
-    Lost,
-    Kills,
-    Extra,
+/// What a build order is counted under, one chart each.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub(super) enum BuildKind {
+    Any,
+    Land,
+    Air,
+    Naval,
+    Experimental,
+    Engineer,
+    Factory,
+    Extractor,
+    Power,
 }
 
-#[derive(Clone)]
-pub(super) struct BarSpec {
-    pub label: String,
-    pub value: f64,
-    pub tone: BarTone,
-    /// Optional `tokens.css` colour token name (without `--color-`), used on
-    /// the Units tab where twelve categories stand side by side.
-    pub token: Option<&'static str>,
-}
+impl BuildKind {
+    pub(super) fn title(self) -> String {
+        t(match self {
+            Self::Any => "replays.insights.course.any",
+            Self::Land => "replays.insights.course.land",
+            Self::Air => "replays.insights.course.air",
+            Self::Naval => "replays.insights.course.naval",
+            Self::Experimental => "replays.insights.course.experimental",
+            Self::Engineer => "replays.insights.course.engineer",
+            Self::Factory => "replays.insights.course.factory",
+            Self::Extractor => "replays.insights.course.extractor",
+            Self::Power => "replays.insights.course.power",
+        })
+    }
 
-impl BarSpec {
-    fn color(&self, colors: &Tokens) -> Hsla {
-        if let Some(token) = self.token {
-            return colors.color(token);
+    /// The kind of a unit beside [`Self::Any`], which counts them all.
+    fn of(unit: &UnitSummary) -> Option<Self> {
+        if unit.tech == Some(4) {
+            return Some(Self::Experimental);
         }
-        match self.tone {
-            BarTone::Built => colors.color("faction-uef"),
-            BarTone::Lost => colors.error,
-            BarTone::Kills => colors.ok,
-            BarTone::Extra => colors.color("league-diamond"),
+        let symbol = unit.strategic_icon.as_deref().unwrap_or("");
+        match unit.role {
+            Some(UnitRole::LandFactory | UnitRole::AirFactory | UnitRole::NavalFactory) => {
+                return Some(Self::Factory)
+            }
+            Some(UnitRole::MassExtractor) => return Some(Self::Extractor),
+            Some(UnitRole::Hydrocarbon) => return Some(Self::Power),
+            Some(UnitRole::EnergyStorage) => return None,
+            None => {}
+        }
+        if symbol.contains("engineer") {
+            return Some(Self::Engineer);
+        }
+        match unit.kind {
+            UnitKind::Structure => symbol.ends_with("_energy").then_some(Self::Power),
+            UnitKind::Land => Some(Self::Land),
+            UnitKind::Air => Some(Self::Air),
+            UnitKind::Naval => Some(Self::Naval),
         }
     }
 }
 
-#[derive(Clone)]
-pub(super) struct BarChartSpec {
-    pub id: String,
-    pub title: String,
-    pub players: Vec<String>,
-    pub groups: Vec<Vec<BarSpec>>,
+/// One chart: how many a player had ordered by each sample, by source.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Course {
+    kind: BuildKind,
+    lines: Rc<BTreeMap<i32, Vec<i32>>>,
+    peak: i32,
+}
+
+/// The running totals of every build order and factory queue change.
+fn build_courses(analysis: &ReplayAnalysis, units: &HashMap<String, BuildKind>) -> Vec<Course> {
+    let ticks = u64::from(analysis.ticks.max(1));
+    // The first sample at or after the order, so a line never runs ahead.
+    let sample =
+        |tick: u32| ((u64::from(tick) * SAMPLES as u64).div_ceil(ticks) as usize).min(SAMPLES);
+    let mut changes: BTreeMap<BuildKind, BTreeMap<i32, Vec<i32>>> = BTreeMap::new();
+    let mut add = |source: i32, tick: u32, blueprint: &str, amount: i32| {
+        if source < 0 || blueprint.is_empty() {
+            return;
+        }
+        let kind = units.get(&blueprint.to_ascii_uppercase()).copied();
+        for kind in std::iter::once(BuildKind::Any).chain(kind) {
+            changes
+                .entry(kind)
+                .or_default()
+                .entry(source)
+                .or_insert_with(|| vec![0; SAMPLES + 1])[sample(tick)] += amount;
+        }
+    };
+    for order in &analysis.orders {
+        let name = usize::try_from(order.command)
+            .ok()
+            .and_then(|command| COMMAND_IDS.get(command).copied());
+        let amount = match name {
+            Some("buildMobile") => 1,
+            Some("buildFactory" | "upgrade") => order.units.max(1) as i32,
+            _ => continue,
+        };
+        add(order.source, order.tick, &order.blueprint, amount);
+    }
+    for change in &analysis.queue_changes {
+        add(change.source, change.tick, &change.blueprint, change.delta);
+    }
+    changes
+        .into_iter()
+        .map(|(kind, mut lines)| {
+            for line in lines.values_mut() {
+                let mut total = 0;
+                for value in line.iter_mut() {
+                    total += *value;
+                    *value = total.max(0);
+                }
+            }
+            let peak = lines.values().flatten().copied().max().unwrap_or(0);
+            Course {
+                kind,
+                lines: Rc::new(lines),
+                peak,
+            }
+        })
+        .filter(|course| course.peak > 0)
+        .collect()
 }
 
 #[derive(Default)]
 pub(super) struct GameStatsState {
     pub tab: StatsTab,
+    analysis: Weak<ReplayAnalysis>,
+    units: Option<Rc<Vec<UnitSummary>>>,
+    players: Vec<AnalysedPlayer>,
+    courses: Vec<Course>,
+    hidden: HashSet<i32>,
+    /// The sample under the pointer, and the chart the pointer is over. Every
+    /// chart marks the same moment.
+    hover: Option<(String, usize)>,
     bounds: HashMap<String, Rc<Cell<Option<Bounds<Pixels>>>>>,
-    hovered: HashMap<String, (usize, usize)>,
 }
 
 impl GameStatsState {
+    fn sync(&mut self, analysis: &Arc<ReplayAnalysis>, units: &Rc<Vec<UnitSummary>>) {
+        let source = Arc::downgrade(analysis);
+        let same_units = self
+            .units
+            .as_ref()
+            .is_some_and(|held| Rc::ptr_eq(held, units));
+        let same_analysis = self.analysis.ptr_eq(&source);
+        if same_analysis && same_units {
+            return;
+        }
+        if !same_analysis {
+            self.players = chart_players(analysis);
+            self.players.retain(|player| player.source >= 0);
+            sort_by_position(&mut self.players);
+            self.hidden.clear();
+            self.hover = None;
+        }
+        let kinds: HashMap<String, BuildKind> = units
+            .iter()
+            .filter_map(|unit| Some((unit.id.to_ascii_uppercase(), BuildKind::of(unit)?)))
+            .collect();
+        self.courses = build_courses(analysis, &kinds);
+        self.analysis = source;
+        self.units = Some(units.clone());
+    }
+
     fn bounds_cell(&mut self, id: &str) -> Rc<Cell<Option<Bounds<Pixels>>>> {
-        self.bounds
-            .entry(id.to_owned())
-            .or_insert_with(|| Rc::new(Cell::new(None)))
-            .clone()
+        self.bounds.entry(id.to_owned()).or_default().clone()
     }
-}
-
-fn find_resource<'a>(player: &'a ReplayPlayerStats, key: &str) -> Option<&'a ReplayResourceStat> {
-    player.resources.iter().find(|entry| entry.resource == key)
-}
-
-fn find_unit<'a>(player: &'a ReplayPlayerStats, category: &str) -> Option<&'a ReplayUnitStat> {
-    player.units.iter().find(|entry| entry.category == category)
-}
-
-fn stat_label(key: &str) -> String {
-    stat_label_key(key).map(t).unwrap_or_else(|| key.to_owned())
-}
-
-pub(super) fn charts_for_tab(tab: StatsTab, stats: &[ReplayPlayerStats]) -> Vec<BarChartSpec> {
-    let players: Vec<String> = stats.iter().map(|p| p.name.clone()).collect();
-    let built = t("replays.insights.built");
-    let lost = t("replays.insights.lost");
-    let kills = t("replays.insights.kills");
-
-    match tab {
-        StatsTab::Scores => vec![BarChartSpec {
-            id: "scores".into(),
-            title: t("replays.insights.playerScores"),
-            players,
-            groups: stats
-                .iter()
-                .map(|player| {
-                    vec![BarSpec {
-                        label: t("replays.insights.score"),
-                        value: f64::from(player.score),
-                        tone: BarTone::Built,
-                        token: None,
-                    }]
-                })
-                .collect(),
-        }],
-        StatsTab::Resources => {
-            let mut charts = Vec::with_capacity(4);
-            for kind in ["mass", "energy"] {
-                let in_key = format!("{kind}in");
-                let out_key = format!("{kind}out");
-                charts.push(BarChartSpec {
-                    id: format!("resource-{kind}"),
-                    title: t(if kind == "mass" {
-                        "replays.insights.mass"
-                    } else {
-                        "replays.insights.energy"
-                    }),
-                    players: players.clone(),
-                    groups: stats
-                        .iter()
-                        .map(|player| {
-                            vec![
-                                BarSpec {
-                                    label: t("replays.insights.collected"),
-                                    value: f64::from(
-                                        find_resource(player, &in_key).map_or(0, |r| r.total),
-                                    ),
-                                    tone: BarTone::Built,
-                                    token: None,
-                                },
-                                BarSpec {
-                                    label: t("replays.insights.spent"),
-                                    value: f64::from(
-                                        find_resource(player, &out_key).map_or(0, |r| r.total),
-                                    ),
-                                    tone: BarTone::Lost,
-                                    token: None,
-                                },
-                                BarSpec {
-                                    label: t("replays.insights.wasted"),
-                                    value: f64::from(
-                                        find_resource(player, &out_key).map_or(0, |r| r.excess),
-                                    ),
-                                    tone: BarTone::Kills,
-                                    token: None,
-                                },
-                            ]
-                        })
-                        .collect(),
-                });
-            }
-            for kind in ["mass", "energy"] {
-                let in_key = format!("{kind}in");
-                charts.push(BarChartSpec {
-                    id: format!("breakdown-{kind}"),
-                    title: t(if kind == "mass" {
-                        "replays.insights.massBreakdown"
-                    } else {
-                        "replays.insights.energyBreakdown"
-                    }),
-                    players: players.clone(),
-                    groups: stats
-                        .iter()
-                        .map(|player| {
-                            let income = find_resource(player, &in_key);
-                            let total = income.map_or(0, |r| r.total);
-                            let reclaimed = income.map_or(0, |r| r.reclaimed);
-                            vec![
-                                BarSpec {
-                                    label: t("replays.insights.produced"),
-                                    value: f64::from((total - reclaimed).max(0)),
-                                    tone: BarTone::Built,
-                                    token: None,
-                                },
-                                BarSpec {
-                                    label: t("replays.insights.reclaimed"),
-                                    value: f64::from(reclaimed),
-                                    tone: BarTone::Extra,
-                                    token: None,
-                                },
-                            ]
-                        })
-                        .collect(),
-                });
-            }
-            charts
-        }
-        StatsTab::Units => [("built", &built), ("lost", &lost), ("kills", &kills)]
-            .into_iter()
-            .map(|(metric, metric_label)| BarChartSpec {
-                id: format!("units-{metric}"),
-                title: t_args("replays.insights.unitsBy", &[("metric", metric_label)]),
-                players: players.clone(),
-                groups: stats
-                    .iter()
-                    .map(|player| {
-                        UNIT_CATEGORIES
-                            .into_iter()
-                            .filter_map(|category| {
-                                let entry = find_unit(player, category)?;
-                                let value = match metric {
-                                    "built" => entry.built,
-                                    "lost" => entry.lost,
-                                    _ => entry.kills,
-                                };
-                                Some(BarSpec {
-                                    label: stat_label(category),
-                                    value: f64::from(value),
-                                    tone: BarTone::Extra,
-                                    token: unit_category_token(category),
-                                })
-                            })
-                            .collect()
-                    })
-                    .collect(),
-            })
-            .collect(),
-        StatsTab::Balance => {
-            let mut charts: Vec<BarChartSpec> = ["mass", "energy", "count"]
-                .into_iter()
-                .map(|measure| {
-                    let measure_label = stat_label(measure);
-                    BarChartSpec {
-                        id: format!("balance-{measure}"),
-                        title: t_args(
-                            "replays.insights.buildVsLoss",
-                            &[("measure", &measure_label)],
-                        ),
-                        players: players.clone(),
-                        groups: stats
-                            .iter()
-                            .map(|player| {
-                                let pick = |totals: &faf_domain::state::ReplayTotals| match measure
-                                {
-                                    "mass" => totals.mass,
-                                    "energy" => totals.energy,
-                                    _ => totals.count,
-                                };
-                                vec![
-                                    BarSpec {
-                                        label: built.clone(),
-                                        value: f64::from(pick(&player.built)),
-                                        tone: BarTone::Built,
-                                        token: None,
-                                    },
-                                    BarSpec {
-                                        label: lost.clone(),
-                                        value: f64::from(pick(&player.lost)),
-                                        tone: BarTone::Lost,
-                                        token: None,
-                                    },
-                                    BarSpec {
-                                        label: kills.clone(),
-                                        value: f64::from(pick(&player.kills)),
-                                        tone: BarTone::Kills,
-                                        token: None,
-                                    },
-                                ]
-                            })
-                            .collect(),
-                    }
-                })
-                .collect();
-            charts.push(BarChartSpec {
-                id: "kd".into(),
-                title: t("replays.insights.killDeath"),
-                players,
-                groups: stats
-                    .iter()
-                    .map(|player| {
-                        vec![BarSpec {
-                            label: t("replays.insights.ratio"),
-                            value: f64::from(player.kills.count)
-                                / f64::from(player.lost.count.max(1)),
-                            tone: BarTone::Built,
-                            token: None,
-                        }]
-                    })
-                    .collect(),
-            });
-            charts
-        }
-    }
-}
-
-pub(super) fn find_chart_by_id(id: &str, stats: &[ReplayPlayerStats]) -> Option<BarChartSpec> {
-    for tab in [
-        StatsTab::Scores,
-        StatsTab::Resources,
-        StatsTab::Units,
-        StatsTab::Balance,
-    ] {
-        if let Some(chart) = charts_for_tab(tab, stats).into_iter().find(|c| c.id == id) {
-            return Some(chart);
-        }
-    }
-    None
 }
 
 impl ReplayInsightsDialog {
     pub(super) fn render_game_stats(
         &mut self,
-        stats: &[ReplayPlayerStats],
+        analysis: &Arc<ReplayAnalysis>,
+        units: &Rc<Vec<UnitSummary>>,
+        width: f32,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        self.game_stats.sync(analysis, units);
         let colors = tokens(cx).clone();
-        if stats.is_empty() {
-            return div()
-                .py(colors.space(4))
-                .text_color(colors.muted)
-                .child(t("replays.insights.noGameStats"))
+        let has_totals = !analysis.stats.is_empty();
+        if self.game_stats.courses.is_empty() && !has_totals {
+            return empty_state("leaderboard", t("replays.insights.noGameStats"), cx)
+                .into_any_element();
+        }
+        let active = match self.game_stats.tab {
+            StatsTab::Totals if has_totals => StatsTab::Totals,
+            _ if self.game_stats.courses.is_empty() => StatsTab::Totals,
+            _ => StatsTab::Course,
+        };
+
+        let both = has_totals && !self.game_stats.courses.is_empty();
+        let tab_bar = both.then(|| {
+            let order = [StatsTab::Totals, StatsTab::Course];
+            let names = ["replays.insights.totals", "replays.insights.course"];
+            segments("replay-stats-tabs", &colors)
+                .role(Role::TabList)
+                .aria_label(t("replays.insights.statsTabsAria"))
+                .children(
+                    order
+                        .into_iter()
+                        .zip(names)
+                        .enumerate()
+                        .map(|(ix, (tab, name))| {
+                            let focus = self.stats_tab_focus[ix].clone();
+                            let handles = self.stats_tab_focus.clone();
+                            segment(
+                                ("stats-subtab", ix),
+                                t(name),
+                                active == tab,
+                                &focus,
+                                &colors,
+                            )
+                            .on_click(cx.listener(move |dialog, _, _, cx| {
+                                dialog.game_stats.tab = tab;
+                                cx.notify();
+                            }))
+                            .on_key_down(cx.listener(
+                                move |dialog, event: &KeyDownEvent, window, cx| {
+                                    let Some(next) =
+                                        crate::tab_keys::tab_key_target(event, ix, order.len())
+                                    else {
+                                        return;
+                                    };
+                                    handles[next].focus(window, cx);
+                                    dialog.game_stats.tab = order[next];
+                                    cx.notify();
+                                    cx.stop_propagation();
+                                },
+                            ))
+                        }),
+                )
+        });
+
+        let pane = div().flex().flex_col().gap(colors.space(3));
+        if active == StatsTab::Totals {
+            return pane
+                .children(tab_bar.map(|bar| div().flex().child(bar)))
+                .child(totals_charts(
+                    &analysis.stats,
+                    &self.game_stats.players,
+                    width,
+                    cx,
+                ))
                 .into_any_element();
         }
 
-        let active_tab = self.game_stats.tab;
-        let sub_tabs = [
-            (StatsTab::Scores, "replays.insights.scores"),
-            (StatsTab::Resources, "replays.insights.resources"),
-            (StatsTab::Units, "replays.insights.units"),
-            (StatsTab::Balance, "replays.insights.balance"),
-        ];
-        let order: Vec<StatsTab> = sub_tabs.iter().map(|(tab, _)| *tab).collect();
+        let legend = self.stats_legend("stats-leg", cx);
+        let kinds: Vec<BuildKind> = self.game_stats.courses.iter().map(|c| c.kind).collect();
+        let charts: Vec<AnyElement> = kinds
+            .into_iter()
+            .filter_map(|kind| self.render_course(kind, analysis.ticks, None, cx))
+            .collect();
+        pane.child(
+            div()
+                .flex()
+                .flex_wrap()
+                .items_center()
+                .gap(colors.space(3))
+                .children(tab_bar)
+                .child(legend),
+        )
+        .child(
+            div()
+                .grid()
+                .grid_cols(if width >= 860. { 2 } else { 1 })
+                .gap(colors.space(3))
+                .children(charts),
+        )
+        .into_any_element()
+    }
 
-        let tab_bar = div()
-            .id("replay-stats-tabs")
-            .role(Role::TabList)
-            .aria_label(t("replays.insights.statsTabsAria"))
-            .flex()
-            .flex_none()
-            .gap(px(4.))
-            .overflow_x_hidden()
-            .border_b_1()
-            .border_color(colors.border)
-            .children(sub_tabs.into_iter().enumerate().map(|(ix, (tab, key))| {
-                let focus = self.stats_tab_focus[ix.min(self.stats_tab_focus.len() - 1)].clone();
-                let next_focus = self.stats_tab_focus.clone();
-                let order = order.clone();
-                super::section_tab(
-                    ("stats-subtab", ix),
-                    t(key),
-                    active_tab == tab,
-                    &focus,
-                    &colors,
+    fn stats_legend(&self, id: &'static str, cx: &mut Context<Self>) -> Div {
+        let gap = tokens(cx).space(2);
+        let pills: Vec<_> = self
+            .game_stats
+            .players
+            .iter()
+            .enumerate()
+            .map(|(ix, player)| {
+                let source = player.source;
+                player_pill(
+                    (id, ix),
+                    player.name.clone(),
+                    player_color_hsla(player.color_index),
+                    self.game_stats.hidden.contains(&source),
+                    cx,
                 )
                 .on_click(cx.listener(move |dialog, _, _, cx| {
-                    dialog.game_stats.tab = tab;
+                    let hidden = &mut dialog.game_stats.hidden;
+                    if !hidden.remove(&source) {
+                        hidden.insert(source);
+                    }
                     cx.notify();
                 }))
-                .on_key_down(
-                    cx.listener(move |dialog, event: &KeyDownEvent, window, cx| {
-                        let Some(next) = crate::tab_keys::tab_key_target(event, ix, order.len())
-                        else {
-                            return;
-                        };
-                        if let Some(handle) = next_focus.get(next) {
-                            handle.focus(window, cx);
-                        }
-                        dialog.game_stats.tab = order[next];
-                        cx.notify();
-                        cx.stop_propagation();
-                    }),
-                )
-                .child(t(key))
-            }));
-
-        let charts = charts_for_tab(active_tab, stats);
-        let rendered_charts: Vec<AnyElement> = charts
-            .into_iter()
-            .map(|spec| self.render_bar_chart(&spec, false, cx))
+            })
             .collect();
+        div().flex().flex_wrap().gap(gap).children(pills)
+    }
 
+    /// One kind's chart at full size, with the players to choose from.
+    pub(super) fn render_enlarged_course(
+        &mut self,
+        kind: BuildKind,
+        analysis: &Arc<ReplayAnalysis>,
+        height: f32,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let units = self.cached_units.clone();
+        self.game_stats.sync(analysis, &units);
+        let legend = self.stats_legend("stats-leg-z", cx);
+        let chart = self.render_course(kind, analysis.ticks, Some(height), cx);
         div()
             .flex()
             .flex_col()
-            .gap(colors.space(3))
-            .child(tab_bar)
-            .children(rendered_charts)
+            .gap(tokens(cx).space(3))
+            .child(legend)
+            .children(chart)
             .into_any_element()
     }
 
-    pub(super) fn render_bar_chart(
+    /// `enlarged` is the height of the plot in the dialog that shows it alone.
+    fn render_course(
         &mut self,
-        spec: &BarChartSpec,
-        zoomed: bool,
+        kind: BuildKind,
+        ticks: u32,
+        enlarged: Option<f32>,
         cx: &mut Context<Self>,
-    ) -> AnyElement {
+    ) -> Option<AnyElement> {
         let colors = tokens(cx).clone();
-        let height = if zoomed { ZOOMED_HEIGHT } else { NORMAL_HEIGHT };
-        let chart_key = if zoomed {
-            format!("{}-zoom", spec.id)
-        } else {
-            spec.id.clone()
-        };
-        let bounds_cell = self.game_stats.bounds_cell(&chart_key);
-        let hovered = self.game_stats.hovered.get(&chart_key).copied();
-
-        let peak = spec
-            .groups
+        let course = self
+            .game_stats
+            .courses
             .iter()
-            .flat_map(|bars| bars.iter())
-            .map(|bar| bar.value)
-            .fold(0.0_f64, f64::max);
+            .find(|course| course.kind == kind)?
+            .clone();
+        let zoomed = enlarged.is_some();
+        let height = enlarged.unwrap_or(NORMAL_HEIGHT);
+        let chart_id = format!("{kind:?}{}", if zoomed { "-zoom" } else { "" });
+        let bounds_cell = self.game_stats.bounds_cell(&chart_id);
+        let peak = course.peak.max(1);
 
-        let plot_h = (height - PAD_TOP - PAD_BOTTOM).max(1.0);
-        let baseline = PAD_TOP + plot_h;
-        let player_count = spec.players.len().max(1) as f32;
-        let bar_count = spec.groups.first().map_or(1, |bars| bars.len().max(1)) as f32;
-
-        let y_of = |value: f64| -> f32 {
-            if peak > 0.0 {
-                baseline - ((value / peak) as f32) * plot_h
-            } else {
-                baseline
-            }
-        };
-        let grid_values: Vec<f64> = [0.0, 0.25, 0.5, 0.75, 1.0]
-            .into_iter()
-            .map(|share| peak * share)
-            .collect();
-
-        // Build paint payload.
-        let painted_groups: Vec<Vec<(f64, Hsla)>> = spec
-            .groups
+        let shown: Vec<(i32, String, Hsla)> = self
+            .game_stats
+            .players
             .iter()
-            .map(|bars| {
-                bars.iter()
-                    .map(|bar| (bar.value, bar.color(&colors)))
-                    .collect()
+            .filter(|player| !self.game_stats.hidden.contains(&player.source))
+            .filter(|player| course.lines.contains_key(&player.source))
+            .map(|player| {
+                (
+                    player.source,
+                    player.name.clone(),
+                    player_color_hsla(player.color_index),
+                )
             })
             .collect();
-        let player_names = spec.players.clone();
-        let grid_for_paint = grid_values.clone();
-        let paint_colors = colors.clone();
-        let bounds_for_paint = bounds_cell.clone();
+        let hover = self.game_stats.hover.clone();
+        let marked = hover.as_ref().map(|(_, sample)| *sample);
 
-        let plot_canvas = canvas(
-            move |bounds, _, _| bounds_for_paint.set(Some(bounds)),
-            move |bounds, _, window, cx| {
-                let width = f32::from(bounds.size.width).max(PAD_LEFT + PAD_RIGHT + 1.0);
-                let plot_w = width - PAD_LEFT - PAD_RIGHT;
-                let plot_h = (height - PAD_TOP - PAD_BOTTOM).max(1.0);
-                let baseline = PAD_TOP + plot_h;
-                let slot = (plot_w / player_count).min(MAX_SLOT_WIDTH);
-                let band_left = PAD_LEFT + (plot_w - slot * player_count) / 2.0;
-                let bar_width = ((slot * 0.8) / bar_count).min(MAX_BAR_WIDTH);
-                let group_width = bar_width * bar_count;
-                let origin = bounds.origin;
-                let at = |x: f32, y: f32| point(origin.x + px(x), origin.y + px(y));
-                let y_of = |value: f64| -> f32 {
-                    if peak > 0.0 {
-                        baseline - ((value / peak) as f32) * plot_h
-                    } else {
-                        baseline
-                    }
-                };
+        let mut grid_values: Vec<i32> = [0.0_f64, 0.25, 0.5, 0.75, 1.0]
+            .into_iter()
+            .map(|share| (f64::from(peak) * share).round() as i32)
+            .collect();
+        grid_values.dedup();
 
-                for &value in &grid_for_paint {
-                    let y = y_of(value);
+        let y_of = move |value: i32| {
+            let plot_h = (height - PAD_TOP - PAD_BOTTOM).max(1.0);
+            PAD_TOP + plot_h - (value as f32 / peak as f32) * plot_h
+        };
+        let lines = course.lines.clone();
+        let strokes: Vec<(i32, Hsla)> = shown.iter().map(|(id, _, color)| (*id, *color)).collect();
+        let grid = grid_values.clone();
+        let (border, cursor_color) = (colors.border, colors.text.opacity(0.8));
+        let cell = bounds_cell.clone();
+        let plot = canvas(
+            move |bounds, _, _| cell.set(Some(bounds)),
+            move |bounds, _, window, _| {
+                let plot_w = (f32::from(bounds.size.width) - PAD_LEFT - PAD_RIGHT).max(1.0);
+                let at = |x: f32, y: f32| point(bounds.origin.x + px(x), bounds.origin.y + px(y));
+                let x_of = |sample: usize| PAD_LEFT + sample as f32 / SAMPLES as f32 * plot_w;
+                for value in grid {
                     window.paint_quad(fill(
-                        Bounds::new(at(PAD_LEFT, y), size(px(plot_w), px(1.0))),
-                        paint_colors.border,
+                        Bounds::new(at(PAD_LEFT, y_of(value)), size(px(plot_w), px(1.0))),
+                        border,
                     ));
                 }
-
-                let mut labels: Vec<PlotText> = Vec::new();
-                for (p_ix, bars) in painted_groups.iter().enumerate() {
-                    let left = band_left + slot * p_ix as f32 + (slot - group_width) / 2.0;
-                    for (b_ix, &(value, color)) in bars.iter().enumerate() {
-                        let top = y_of(value);
-                        let h = (baseline - top).max(0.0);
-                        let w = (bar_width - 2.0).max(1.0);
-                        let bx = left + bar_width * b_ix as f32;
-                        let is_hot = hovered == Some((p_ix, b_ix));
-                        let fill_color = match hovered {
-                            Some(_) if !is_hot => color.opacity(0.45),
-                            _ => color,
-                        };
-                        if h > 0.0 {
-                            window.paint_quad(fill(
-                                Bounds::new(at(bx, top), size(px(w), px(h))),
-                                fill_color,
-                            ));
-                            if bar_width > 26.0 {
-                                labels.push(
-                                    PlotText::new(
-                                        axis_label(value, peak),
-                                        point(px(bx + w / 2.0), px((top - 15.0).max(2.0))),
-                                        paint_colors.muted,
-                                    )
-                                    .font_size(px(11.))
-                                    .align(TextAlign::Center),
-                                );
-                            }
+                for (source, color) in strokes {
+                    let Some(values) = lines.get(&source) else {
+                        continue;
+                    };
+                    let mut builder = PathBuilder::stroke(px(2.));
+                    for (ix, &value) in values.iter().enumerate() {
+                        let to = at(x_of(ix), y_of(value));
+                        if ix == 0 {
+                            builder.move_to(to);
+                        } else {
+                            builder.line_to(to);
                         }
                     }
-                    if let Some(name) = player_names.get(p_ix) {
-                        let fitted = truncate_text_to_width(
-                            &SharedString::from(name.clone()),
-                            px(12.),
-                            (slot - 8.0).max(24.0),
-                            window,
-                        );
-                        labels.push(
-                            PlotText::new(
-                                fitted,
-                                point(
-                                    px(band_left + slot * (p_ix as f32 + 0.5)),
-                                    px(baseline + 10.0),
-                                ),
-                                paint_colors.text,
-                            )
-                            .font_size(px(12.))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .align(TextAlign::Center),
-                        );
+                    if let Ok(path) = builder.build() {
+                        window.paint_path(path, color);
                     }
                 }
-                PlotLabel::new(labels).paint(&bounds, window, cx);
+                if let Some(sample) = marked {
+                    let x = x_of(sample);
+                    let mut cursor = PathBuilder::stroke(px(1.0)).dash_array(&[px(3.0), px(3.0)]);
+                    cursor.move_to(at(x, PAD_TOP));
+                    cursor.line_to(at(x, height - PAD_BOTTOM));
+                    if let Ok(path) = cursor.build() {
+                        window.paint_path(path, cursor_color);
+                    }
+                }
             },
         )
         .absolute()
@@ -556,185 +464,437 @@ impl ReplayInsightsDialog {
                 .text_size(px(11.))
                 .text_color(colors.muted)
                 .whitespace_nowrap()
-                .child(axis_label(value, peak))
+                .child(compact_number(f64::from(value)))
         });
+        let time_of = |sample: usize| (u64::from(ticks) * sample as u64 / SAMPLES as u64) as u32;
+        let x_labels = div()
+            .absolute()
+            .left(px(PAD_LEFT))
+            .right(px(PAD_RIGHT))
+            .top(px(height - PAD_BOTTOM + 4.0))
+            .flex()
+            .justify_between()
+            .children([0, 1, 2, 3, 4].map(|quarter| {
+                div()
+                    .text_size(px(11.))
+                    .text_color(colors.muted)
+                    .whitespace_nowrap()
+                    .child(format_game_time(time_of(SAMPLES * quarter / 4)))
+            }));
 
-        // Accessible summary of the chart.
-        let top_player = spec
-            .players
+        // The values at the pointer, on the side of the line that has room.
+        let values_at = |sample: usize| {
+            let mut values: Vec<(&str, Hsla, i32)> = shown
+                .iter()
+                .map(|(source, name, color)| {
+                    let value = course.lines.get(source).map_or(0, |line| line[sample]);
+                    (name.as_str(), *color, value)
+                })
+                .collect();
+            values.sort_by_key(|(_, _, value)| std::cmp::Reverse(*value));
+            values
+        };
+        let tooltip = hover
+            .filter(|(chart, _)| *chart == chart_id)
+            .zip(bounds_cell.get())
+            .map(|((_, sample), bounds)| {
+                let width = f32::from(bounds.size.width);
+                let plot_w = (width - PAD_LEFT - PAD_RIGHT).max(1.0);
+                let x = PAD_LEFT + sample as f32 / SAMPLES as f32 * plot_w;
+                let values = values_at(sample);
+                let columns = if values.len() > 8 { 2 } else { 1 };
+                // Beside the pointer, but never over the chart's edge.
+                let card_width = (f32::from(columns) * 170.).min(width);
+                let left = if x > width / 2. {
+                    x - 10. - card_width
+                } else {
+                    x + 10.
+                };
+                div()
+                    .absolute()
+                    .top(px(PAD_TOP))
+                    .left(px(left.clamp(0., width - card_width)))
+                    .w(px(card_width))
+                    .px(px(10.))
+                    .py(px(6.))
+                    .bg(colors.surface_raised)
+                    .border_1()
+                    .border_color(colors.border_strong)
+                    .rounded(colors.radius("md"))
+                    .text_size(px(11.))
+                    .child(
+                        div()
+                            .text_color(colors.muted)
+                            .child(format_game_time(time_of(sample))),
+                    )
+                    .child(div().grid().grid_cols(columns).gap_x(px(12.)).children(
+                        values.into_iter().map(|(name, color, value)| {
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap(px(6.))
+                                .min_w_0()
+                                .child(player_dot(color, &colors))
+                                .child(div().flex_1().min_w_0().truncate().child(name.to_owned()))
+                                .child(
+                                    div()
+                                        .flex_none()
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .child(format::number(i64::from(value))),
+                                )
+                        }),
+                    ))
+            });
+
+        let title = kind.title();
+        let summary = values_at(SAMPLES)
             .iter()
-            .zip(spec.groups.iter())
-            .max_by(|(_, a), (_, b)| {
-                let a_max = a.iter().map(|bar| bar.value).fold(0.0_f64, f64::max);
-                let b_max = b.iter().map(|bar| bar.value).fold(0.0_f64, f64::max);
-                a_max.total_cmp(&b_max)
-            })
-            .map(|(name, _)| name.as_str())
-            .unwrap_or("");
-        let summary = format!(
-            "{}: {} players, highest {} ({})",
-            spec.title,
-            spec.players.len(),
-            top_player,
-            axis_label(peak, peak)
-        );
-
-        let hover_key_move = chart_key.clone();
-        let hover_key_exit = chart_key.clone();
-        let num_players = spec.players.len();
-        let group_lens: Vec<usize> = spec.groups.iter().map(Vec::len).collect();
-
-        let plot_box = div()
-            .id(SharedString::from(format!("stats-plot-{chart_key}")))
+            .map(|(name, _, value)| format!("{name} {value}"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let (move_id, leave_id) = (chart_id.clone(), chart_id.clone());
+        let surface = div()
+            .id(SharedString::from(format!("stats-plot-{chart_id}")))
             .role(Role::Image)
-            .aria_label(summary)
+            .aria_label(format!("{title}: {summary}"))
             .relative()
             .w_full()
             .h(px(height))
-            .bg(colors.bg)
-            .border_1()
-            .border_color(colors.border)
-            .rounded(colors.radius("md"))
-            .overflow_hidden()
-            .child(plot_canvas)
+            .child(plot)
             .children(y_labels)
+            .child(x_labels)
+            .children(tooltip)
             .on_mouse_move(cx.listener(move |dialog, event: &MouseMoveEvent, _, cx| {
-                let Some(bounds) = dialog
-                    .game_stats
-                    .bounds
-                    .get(&hover_key_move)
-                    .and_then(|c| c.get())
-                else {
+                let Some(bounds) = bounds_cell.get() else {
                     return;
                 };
-                let width = f32::from(bounds.size.width).max(PAD_LEFT + PAD_RIGHT + 1.0);
-                let plot_w = width - PAD_LEFT - PAD_RIGHT;
-                let slot = (plot_w / num_players.max(1) as f32).min(MAX_SLOT_WIDTH);
-                let band_left = PAD_LEFT + (plot_w - slot * num_players.max(1) as f32) / 2.0;
-                let lx = f32::from(event.position.x - bounds.origin.x);
-                let ly = f32::from(event.position.y - bounds.origin.y);
-                let hit = if ly >= PAD_TOP && ly <= height - PAD_BOTTOM && lx >= band_left {
-                    let p_ix = ((lx - band_left) / slot).floor() as isize;
-                    if p_ix >= 0 && (p_ix as usize) < num_players {
-                        let p_ix = p_ix as usize;
-                        let count = group_lens.get(p_ix).copied().unwrap_or(0);
-                        if count > 0 {
-                            let bw = ((slot * 0.8) / count as f32).min(MAX_BAR_WIDTH);
-                            let gw = bw * count as f32;
-                            let left = band_left + slot * p_ix as f32 + (slot - gw) / 2.0;
-                            let b_ix = ((lx - left) / bw).floor() as isize;
-                            if b_ix >= 0 && (b_ix as usize) < count {
-                                Some((p_ix, b_ix as usize))
-                            } else {
-                                None
-                            }
-                        } else {
-                            None
-                        }
-                    } else {
-                        None
-                    }
-                } else {
-                    None
-                };
-                let current = dialog.game_stats.hovered.get(&hover_key_move).copied();
-                if current != hit {
-                    match hit {
-                        Some(pair) => {
-                            dialog
-                                .game_stats
-                                .hovered
-                                .insert(hover_key_move.clone(), pair);
-                        }
-                        None => {
-                            dialog.game_stats.hovered.remove(&hover_key_move);
-                        }
-                    }
+                let plot_w = (f32::from(bounds.size.width) - PAD_LEFT - PAD_RIGHT).max(1.0);
+                let x = f32::from(event.position.x - bounds.origin.x) - PAD_LEFT;
+                let sample = ((x / plot_w).clamp(0.0, 1.0) * SAMPLES as f32).round() as usize;
+                let next = Some((move_id.clone(), sample));
+                if dialog.game_stats.hover != next {
+                    dialog.game_stats.hover = next;
                     cx.notify();
                 }
             }))
-            .on_hover(cx.listener(move |dialog, is_hovered: &bool, _, cx| {
-                if !*is_hovered && dialog.game_stats.hovered.remove(&hover_key_exit).is_some() {
+            .on_hover(cx.listener(move |dialog, hovered: &bool, _, cx| {
+                let here = dialog
+                    .game_stats
+                    .hover
+                    .as_ref()
+                    .is_some_and(|(chart, _)| *chart == leave_id);
+                if !*hovered && here {
+                    dialog.game_stats.hover = None;
                     cx.notify();
                 }
             }));
 
-        // Optional hovered bar readout + multi-bar legend.
-        let hover_line = hovered.and_then(|(p_ix, b_ix)| {
-            let player = spec.players.get(p_ix)?;
-            let bar = spec.groups.get(p_ix)?.get(b_ix)?;
-            let value_text = if peak < 10.0 {
-                format!("{:.2}", bar.value)
-            } else {
-                crate::views::leaderboard::format::number(bar.value.round() as i64)
-            };
-            Some(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(6.))
-                    .text_size(px(12.))
-                    .child(div().size(px(9.)).rounded(px(2.)).bg(bar.color(&colors)))
-                    .child(
-                        div()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(format!("{player} · {}", bar.label)),
-                    )
-                    .child(div().text_color(colors.muted).child(value_text)),
-            )
-        });
-
-        let legend_items = spec
-            .groups
-            .first()
-            .filter(|bars| bars.len() > 1)
-            .map(|bars| {
-                div()
-                    .flex()
-                    .flex_wrap()
-                    .gap_x(colors.space(3))
-                    .gap_y(colors.space(1))
-                    .children(bars.iter().map(|bar| {
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap(px(5.))
-                            .text_size(px(11.))
-                            .text_color(colors.muted)
-                            .child(div().size(px(9.)).rounded(px(2.)).bg(bar.color(&colors)))
-                            .child(bar.label.clone())
-                    }))
-            });
-
-        let footer = (legend_items.is_some() || hover_line.is_some()).then(|| {
+        let chart = super::EnlargedChart::Stats(kind);
+        let away = !zoomed && self.enlarged.as_ref() == Some(&chart);
+        let heading = (!zoomed).then(|| {
             div()
-                .flex()
-                .flex_col()
-                .gap(colors.space(1))
-                .children(hover_line)
-                .children(legend_items)
+                .truncate()
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_size(px(14.))
+                .child(title.clone())
                 .into_any_element()
         });
-
-        let chart_id = spec.id.clone();
-        chart_frame(
-            SharedString::from(format!("stats-frame-{chart_key}")),
-            spec.title.clone(),
-            (
-                zoomed,
-                !zoomed && self.enlarged == Some(super::EnlargedChart::Stats(chart_id.clone())),
-            ),
-            Some(cx.listener(move |dialog, _, window, cx| {
-                dialog.open_enlarged_chart(
-                    super::EnlargedChart::Stats(chart_id.clone()),
-                    window,
-                    cx,
-                );
-            })),
-            plot_box.into_any_element(),
-            footer,
-            cx,
+        Some(
+            chart_frame(
+                SharedString::from(format!("stats-frame-{chart_id}")),
+                (title, heading),
+                (zoomed, away),
+                Some(cx.listener(move |dialog, _, window, cx| {
+                    dialog.open_enlarged_chart(chart.clone(), window, cx);
+                })),
+                surface.into_any_element(),
+                None,
+                cx,
+            )
+            .into_any_element(),
         )
-        .into_any_element()
+    }
+}
+
+/// A player's column in a totals chart.
+struct Total<'a> {
+    stats: &'a ReplayPlayerStats,
+    team: i32,
+    color: Hsla,
+}
+
+/// The simulation's totals at the end of the game: a chart per figure with a
+/// column per player, the teams apart.
+fn totals_charts(
+    stats: &[ReplayPlayerStats],
+    players: &[AnalysedPlayer],
+    width: f32,
+    cx: &App,
+) -> Div {
+    let colors = tokens(cx);
+    // In the order of the players, by team and position.
+    let mut totals: Vec<(usize, Total)> = stats
+        .iter()
+        .map(|stats| {
+            let seat = players.iter().position(|player| player.name == stats.name);
+            let player = seat.map(|seat| &players[seat]);
+            (
+                seat.unwrap_or(usize::MAX),
+                Total {
+                    stats,
+                    team: player.map_or(0, |player| player.team),
+                    color: player.map_or(colors.accent, |player| {
+                        player_color_hsla(player.color_index)
+                    }),
+                },
+            )
+        })
+        .collect();
+    totals.sort_by_key(|(seat, _)| *seat);
+    let totals: Vec<Total> = totals.into_iter().map(|(_, total)| total).collect();
+
+    type Figure = fn(&ReplayPlayerStats) -> f64;
+    let charts: [(&str, Figure); 10] = [
+        ("replays.insights.score", |p| f64::from(p.score)),
+        ("replays.insights.killDeath", |p| {
+            f64::from(p.kills.count) / f64::from(p.lost.count.max(1))
+        }),
+        ("replays.insights.massCollected", |p| {
+            resource(p, "massin", |entry| entry.total)
+        }),
+        ("replays.insights.massReclaimed", |p| {
+            resource(p, "massin", |entry| entry.reclaimed)
+        }),
+        ("replays.insights.massWasted", |p| {
+            resource(p, "massout", |entry| entry.excess)
+        }),
+        ("replays.insights.energyCollected", |p| {
+            resource(p, "energyin", |entry| entry.total)
+        }),
+        ("replays.insights.unitsBuilt", |p| f64::from(p.built.count)),
+        ("replays.insights.unitsKilled", |p| f64::from(p.kills.count)),
+        ("replays.insights.unitsLost", |p| f64::from(p.lost.count)),
+        ("replays.insights.massKilled", |p| f64::from(p.kills.mass)),
+    ];
+    let columns = if width >= 860. { 2 } else { 1 };
+    // What a player's column gets: the chart less its padding and the gap
+    // between two teams. Where that is too little for a name, a legend over
+    // the charts has the names.
+    let chart_width = width / f32::from(columns) - 60.;
+    let named = chart_width / totals.len().max(1) as f32 >= 42.;
+    let legend = (!named).then(|| {
+        div()
+            .flex()
+            .flex_wrap()
+            .gap_x(px(14.))
+            .gap_y(px(4.))
+            .text_size(px(12.))
+            .children(totals.iter().map(|total| {
+                div()
+                    .flex()
+                    .flex_none()
+                    .max_w_full()
+                    .items_center()
+                    .gap(px(6.))
+                    .child(player_dot(total.color, colors))
+                    .child(div().min_w_0().truncate().child(total.stats.name.clone()))
+            }))
+    });
+    let grid =
+        div()
+            .grid()
+            .grid_cols(columns)
+            .gap(colors.space(3))
+            .children(charts.into_iter().enumerate().map(|(ix, (title, figure))| {
+                column_chart((ix, t(title)), &totals, named, figure, cx)
+            }));
+    div()
+        .flex()
+        .flex_col()
+        .gap(colors.space(3))
+        .children(legend)
+        .child(grid)
+}
+
+fn resource(
+    player: &ReplayPlayerStats,
+    key: &str,
+    pick: impl Fn(&ReplayResourceStat) -> i32,
+) -> f64 {
+    let entry = player.resources.iter().find(|entry| entry.resource == key);
+    f64::from(entry.map_or(0, pick))
+}
+
+fn column_chart(
+    (chart, title): (usize, String),
+    totals: &[Total],
+    named: bool,
+    figure: fn(&ReplayPlayerStats) -> f64,
+    cx: &App,
+) -> Div {
+    /// The tallest column, and the line above it for its value.
+    const COLUMN_HEIGHT: f32 = 150.;
+    const VALUE_HEIGHT: f32 = 18.;
+    let colors = tokens(cx);
+    let values: Vec<f64> = totals
+        .iter()
+        .map(|total| figure(total.stats).max(0.))
+        .collect();
+    let peak = values.iter().copied().fold(0., f64::max);
+    let has_teams = totals.iter().any(|total| total.team > 1);
+
+    let slot = |ix: usize| {
+        let (total, value) = (&totals[ix], values[ix]);
+        let share = if peak > 0. { value / peak } else { 0. };
+        let name = total.stats.name.clone();
+        let tooltip = if peak < 10. {
+            format!("{name}: {value:.2}")
+        } else {
+            format!("{name}: {}", format::number(value.round() as i64))
+        };
+        div()
+            .id(("replay-total", chart * 1_000 + ix))
+            .role(Role::Image)
+            .aria_label(format!("{title}, {tooltip}"))
+            .tooltip(move |window, cx| {
+                gpui_kit::component::tooltip::Tooltip::new(tooltip.clone()).build(window, cx)
+            })
+            .flex_1()
+            .min_w_0()
+            .flex()
+            .flex_col()
+            .items_center()
+            .child(
+                div()
+                    .w_full()
+                    .h(px(COLUMN_HEIGHT + VALUE_HEIGHT))
+                    .flex()
+                    .flex_col()
+                    .justify_end()
+                    .items_center()
+                    .px(px(if named { 3. } else { 1. }))
+                    .border_b_1()
+                    .border_color(colors.border_strong)
+                    .child(
+                        div()
+                            .h(px(VALUE_HEIGHT))
+                            .flex_none()
+                            .text_size(px(if named { 11. } else { 10. }))
+                            .whitespace_nowrap()
+                            .child(axis_label(value, peak)),
+                    )
+                    .child(
+                        div()
+                            .w_full()
+                            .max_w(px(44.))
+                            .flex_none()
+                            .h(px((share as f32 * COLUMN_HEIGHT).max(1.)))
+                            .rounded_t(px(4.))
+                            .bg(total.color),
+                    ),
+            )
+            .when(named, |slot| {
+                slot.child(
+                    div()
+                        .w_full()
+                        .pt(px(5.))
+                        .px(px(2.))
+                        .text_center()
+                        .truncate()
+                        .text_size(px(11.))
+                        .child(name),
+                )
+            })
+    };
+    let mut teams: Vec<(i32, Vec<usize>)> = Vec::new();
+    for (ix, total) in totals.iter().enumerate() {
+        match teams.last_mut() {
+            Some((team, members)) if *team == total.team => members.push(ix),
+            _ => teams.push((total.team, vec![ix])),
+        }
+    }
+    let count = totals.len().max(1) as f32;
+    let groups: Vec<Div> = teams
+        .into_iter()
+        .map(|(team, members)| {
+            div()
+                .w(relative(members.len() as f32 / count))
+                .min_w_0()
+                .flex()
+                .flex_col()
+                .gap(px(4.))
+                .child(div().flex().children(members.into_iter().map(slot)))
+                .when(has_teams && team > 1, |group| {
+                    group.child(
+                        div()
+                            .text_center()
+                            .text_size(px(11.))
+                            .text_color(colors.muted)
+                            .child(team_title(team)),
+                    )
+                })
+        })
+        .collect();
+    table_card(false, cx)
+        .p(colors.space(4))
+        .gap(colors.space(3))
+        .child(
+            div()
+                .text_size(px(14.))
+                .font_weight(FontWeight::SEMIBOLD)
+                .child(title.clone()),
+        )
+        .child(div().flex().gap(px(20.)).children(groups))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::prelude::rust_2021::test;
+
+    use faf_domain::state::{ReplayOrder, ReplayQueueChange};
+
+    use super::*;
+
+    #[test]
+    fn courses_add_up_orders_and_queue_changes() {
+        let order = |tick, command, blueprint: &str, units| ReplayOrder {
+            source: 0,
+            tick,
+            command,
+            blueprint: blueprint.into(),
+            enhancement: String::new(),
+            units,
+            id: tick,
+            unit: 0,
+        };
+        let change = |tick, delta| ReplayQueueChange {
+            source: 0,
+            tick,
+            blueprint: "uel0201".into(),
+            delta,
+            order: 0,
+        };
+        let analysis = ReplayAnalysis {
+            ticks: 300,
+            orders: vec![
+                order(0, 8, "ueb0101", 3),
+                order(100, 7, "uel0201", 2),
+                // Moving is no build order.
+                order(120, 2, "", 1),
+            ],
+            queue_changes: vec![change(200, 4), change(250, -1)],
+            ..Default::default()
+        };
+        let kinds = HashMap::from([("UEL0201".to_owned(), BuildKind::Land)]);
+        let courses = build_courses(&analysis, &kinds);
+        let kinds: Vec<BuildKind> = courses.iter().map(|course| course.kind).collect();
+        assert_eq!(kinds, [BuildKind::Any, BuildKind::Land]);
+        let all = &courses[0].lines[&0];
+        assert_eq!(
+            [all[0], all[99], all[100], all[200], all[300]],
+            [1, 1, 3, 7, 6]
+        );
+        assert_eq!(courses[1].lines[&0][300], 5);
+        assert_eq!(courses[0].peak, 7);
     }
 }

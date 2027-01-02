@@ -19,9 +19,10 @@ use gpui_kit::*;
 use crate::i18n::{t, t_args};
 use crate::theme::{icon, tokens};
 
+use super::layout::{content_height, content_width, empty_state, player_pill};
 use super::model::{
-    analysed_players, blur_bins, command_name, format_game_time, heatmap_bins, player_color_hsla,
-    AnalysedPlayer, HeatmapBins,
+    analysed_players, blur_bins, command_name, format_game_time, heatmap_bins, mirror_rows,
+    player_color_hsla, team_title, two_teams, AnalysedPlayer, HeatmapBins,
 };
 use super::{chart_frame, select_dropdown, ReplayInsightsDialog};
 
@@ -375,6 +376,9 @@ fn heatmap_pixels(cells: &[f32], peak: f32) -> image::RgbaImage {
     image::RgbaImage::from_raw(GRID as u32, GRID as u32, bgra).expect("GRID * GRID * 4 bytes")
 }
 
+/// The card with the order, time and player filters beside the map.
+const CONTROLS_WIDTH: f32 = 330.;
+
 impl ReplayInsightsDialog {
     pub(super) fn render_heatmap(
         &mut self,
@@ -386,11 +390,7 @@ impl ReplayInsightsDialog {
         self.heatmap.sync(analysis, window, cx);
         let colors = tokens(cx).clone();
         if analysis.points.is_empty() {
-            return div()
-                .py(colors.space(4))
-                .text_color(colors.muted)
-                .child(t("replays.insights.noPoints"))
-                .into_any_element();
+            return empty_state("maps", t("replays.insights.noPoints"), cx).into_any_element();
         }
 
         self.heatmap.ensure_image(analysis, window, cx);
@@ -471,11 +471,28 @@ impl ReplayInsightsDialog {
                 )
         });
 
-        let square_size = if zoomed {
-            (f32::from(window.viewport_size().height) - 260.0).clamp(280.0, 680.0)
+        // The map beside its controls where both fit, over them otherwise.
+        let width = if zoomed {
+            super::enlarged_width(window) - super::ENLARGED_PADDING
         } else {
-            (f32::from(window.viewport_size().height) - 460.0).clamp(240.0, 380.0)
+            content_width(window) - 4.
         };
+        let beside = width >= 720.;
+        // The frame's padding, border and title around the map.
+        let frame_width = super::CHART_FRAME;
+        let widest = if beside {
+            width - CONTROLS_WIDTH - 12. - frame_width
+        } else {
+            width - frame_width
+        };
+        let tallest = if zoomed {
+            super::enlarged_height(window) - frame_width - 50.
+        } else {
+            content_height(window) - frame_width - 40.
+        };
+        let square_size = tallest
+            .clamp(240., if zoomed { 2000. } else { 760. })
+            .min(widest.max(200.));
 
         let summary = format!(
             "{}: {} commands from {} to {}",
@@ -518,7 +535,7 @@ impl ReplayInsightsDialog {
             } else {
                 "heatmap-frame"
             },
-            t("replays.insights.heatmap"),
+            (t("replays.insights.heatmap"), None),
             (
                 zoomed,
                 !zoomed && self.enlarged == Some(super::EnlargedChart::Heatmap),
@@ -536,16 +553,15 @@ impl ReplayInsightsDialog {
             command_choices.push((kind, command_name(kind)));
         }
         let weak_cmd = cx.weak_entity();
-        let command_picker = div()
-            .flex()
-            .items_center()
-            .gap(colors.space(2))
-            .child(
-                div()
-                    .text_size(px(12.))
-                    .text_color(colors.muted)
-                    .child(t("replays.insights.commandKind")),
-            )
+        let caption = |text: String| {
+            div()
+                .text_size(px(12.))
+                .text_color(colors.muted)
+                .child(text)
+        };
+        let control = || div().flex().flex_col().gap(px(6.));
+        let command_picker = control()
+            .child(caption(t("replays.insights.commandKind")))
             .child(select_dropdown(
                 if zoomed {
                     "heatmap-cmd-zoom"
@@ -563,77 +579,43 @@ impl ReplayInsightsDialog {
                 },
             ));
 
-        let smoothing_control = div()
-            .flex()
-            .items_center()
-            .gap(colors.space(2))
+        let smoothing_control = control()
+            .child(caption(format!(
+                "{}: {}",
+                t("replays.insights.smoothing"),
+                self.heatmap.smoothing
+            )))
             .child(
-                div()
-                    .text_size(px(12.))
-                    .text_color(colors.muted)
-                    .child(format!(
-                        "{}: {}",
-                        t("replays.insights.smoothing"),
-                        self.heatmap.smoothing
-                    )),
-            )
-            .child(
-                div().w(px(120.)).h(px(22.)).flex().items_center().child(
-                    crate::views::replays::slider::ReplaySlider::single(
-                        self.heatmap.smoothing_slider.clone(),
-                        t("replays.insights.smoothing"),
-                    )
-                    .height(px(22.)),
-                ),
+                crate::views::replays::slider::ReplaySlider::single(
+                    self.heatmap.smoothing_slider.clone(),
+                    t("replays.insights.smoothing"),
+                )
+                .height(px(22.)),
             );
 
         let from_label = t_args(
             "replays.insights.fromTime",
             &[("time", &format_game_time(self.heatmap.from_tick))],
         );
-        let from_control = div()
-            .flex()
-            .items_center()
-            .gap(colors.space(2))
-            .child(
-                div()
-                    .text_size(px(12.))
-                    .text_color(colors.muted)
-                    .child(from_label.clone()),
+        let from_control = control().child(caption(from_label.clone())).child(
+            crate::views::replays::slider::ReplaySlider::single(
+                self.heatmap.from_slider.clone(),
+                from_label,
             )
-            .child(
-                div().w(px(140.)).h(px(22.)).flex().items_center().child(
-                    crate::views::replays::slider::ReplaySlider::single(
-                        self.heatmap.from_slider.clone(),
-                        from_label,
-                    )
-                    .height(px(22.)),
-                ),
-            );
+            .height(px(22.)),
+        );
 
         let to_label = t_args(
             "replays.insights.toTime",
             &[("time", &format_game_time(self.heatmap.to_tick))],
         );
-        let to_control = div()
-            .flex()
-            .items_center()
-            .gap(colors.space(2))
-            .child(
-                div()
-                    .text_size(px(12.))
-                    .text_color(colors.muted)
-                    .child(to_label.clone()),
+        let to_control = control().child(caption(to_label.clone())).child(
+            crate::views::replays::slider::ReplaySlider::single(
+                self.heatmap.to_slider.clone(),
+                to_label,
             )
-            .child(
-                div().w(px(140.)).h(px(22.)).flex().items_center().child(
-                    crate::views::replays::slider::ReplaySlider::single(
-                        self.heatmap.to_slider.clone(),
-                        to_label,
-                    )
-                    .height(px(22.)),
-                ),
-            );
+            .height(px(22.)),
+        );
 
         let map_toggle = has_map_preview.then(|| {
             Checkbox::new(if zoomed {
@@ -649,69 +631,90 @@ impl ReplayInsightsDialog {
             }))
         });
 
+        // Two columns: a team each, mirrored start positions side by side.
+        let pill = |ix: usize, cx: &mut Context<Self>| {
+            let player = &self.heatmap.players[ix];
+            let source = player.source;
+            player_pill(
+                (if zoomed { "hm-leg-z" } else { "hm-leg" }, ix),
+                player.name.clone(),
+                player_color_hsla(player.color_index),
+                self.heatmap.hidden_players.contains(&source),
+                cx,
+            )
+            .w_full()
+            .justify_start()
+            .on_click(cx.listener(move |dialog, _, _, cx| {
+                let hidden = &mut dialog.heatmap.hidden_players;
+                if !hidden.remove(&source) {
+                    hidden.insert(source);
+                }
+                cx.notify();
+            }))
+        };
+        let pair = || div().flex().gap(px(6.));
+        let side = || div().flex_1().min_w_0();
+        let team_heads =
+            two_teams(self.heatmap.players.iter().map(|player| player.team)).map(|teams| {
+                pair().children(teams.map(|team| side().child(caption(team_title(team)))))
+            });
         let legend = div()
             .w_full()
             .flex()
-            .flex_wrap()
-            .gap(colors.space(2))
-            .children(self.heatmap.players.iter().enumerate().map(|(ix, player)| {
-                let source = player.source;
-                let off = self.heatmap.hidden_players.contains(&source);
-                let swatch = player_color_hsla(player.color_index);
-                let name = player.name.clone();
-                crate::controls::button((if zoomed { "hm-leg-z" } else { "hm-leg" }, ix))
-                    .ghost()
-                    .h(px(28.))
-                    .px(colors.space(2))
-                    .border_1()
-                    .border_color(colors.border)
-                    .rounded(colors.radius("sm"))
-                    .bg(colors.surface)
-                    .when(off, |node| node.opacity(0.45))
-                    .accessibility_label(name.clone())
-                    .on_click(cx.listener(move |dialog, _, _, cx| {
-                        let hidden = &mut dialog.heatmap.hidden_players;
-                        if !hidden.remove(&source) {
-                            hidden.insert(source);
-                        }
-                        cx.notify();
-                    }))
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap(px(6.))
-                            .text_size(px(12.))
-                            .child(
-                                div()
-                                    .size(px(10.))
-                                    .rounded(px(2.))
-                                    .bg(swatch)
-                                    .border_1()
-                                    .border_color(colors.border_strong),
-                            )
-                            .child(name),
-                    )
-            }));
+            .flex_col()
+            .gap(px(6.))
+            .children(team_heads)
+            .children(
+                mirror_rows(&self.heatmap.players)
+                    .into_iter()
+                    .map(|row| {
+                        pair().children(row.map(|ix| side().children(ix.map(|ix| pill(ix, cx)))))
+                    })
+                    .collect::<Vec<_>>(),
+            );
+
+        let controls = div()
+            .flex()
+            .flex_col()
+            .flex_none()
+            .map(|card| {
+                if beside {
+                    card.w(px(CONTROLS_WIDTH))
+                } else {
+                    card.w_full()
+                }
+            })
+            .gap(colors.space(4))
+            .p(colors.space(4))
+            .bg(colors.surface)
+            .border_1()
+            .border_color(colors.border)
+            .rounded(colors.radius("lg"))
+            .child(command_picker)
+            .child(from_control)
+            .child(to_control)
+            .child(smoothing_control)
+            .children(map_toggle)
+            .child(legend);
 
         div()
             .flex()
-            .flex_col()
-            .gap(colors.space(3))
-            .child(frame)
-            .child(
-                div()
-                    .flex()
-                    .flex_wrap()
-                    .items_center()
-                    .gap(colors.space(3))
-                    .child(command_picker)
-                    .child(smoothing_control)
-                    .child(from_control)
-                    .child(to_control)
-                    .children(map_toggle)
-                    .child(legend),
-            )
+            .gap(px(12.))
+            .map(|row| {
+                if beside {
+                    row.items_start()
+                } else {
+                    row.flex_col()
+                }
+            })
+            .child(frame.map(|frame| {
+                if beside {
+                    frame.flex_1()
+                } else {
+                    frame.w_full()
+                }
+            }))
+            .child(controls)
             .into_any_element()
     }
 }

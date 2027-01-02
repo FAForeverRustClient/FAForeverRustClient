@@ -11,8 +11,8 @@ use std::collections::{BTreeMap, HashMap};
 
 use faf_domain::state::settings::ReplayChatTransfers;
 use faf_domain::state::{
-    ReplayActivity, ReplayAnalysis, ReplayArmy, ReplayChatMessage, ReplayCommandStats, ReplayOrder,
-    ReplayPoint, ReplayTeam,
+    ReplayActivity, ReplayAnalysis, ReplayArmy, ReplayChatMessage, ReplayCommandStats,
+    ReplayGameOption, ReplayOrder, ReplayPoint, ReplayTeam,
 };
 use gpui_kit::{Hsla, Rgba};
 
@@ -158,6 +158,41 @@ pub fn command_name(command: i32) -> String {
     }
 }
 
+/// The picture on the game's own button for a command, as
+/// `faf_app::infra::unit_icons` names it, where the game has one.
+pub fn command_symbol(command: i32) -> Option<&'static str> {
+    Some(match *COMMAND_IDS.get(usize::try_from(command).ok()?)? {
+        "stop" => "order-stop",
+        "move" | "formMove" | "assistMove" => "order-move",
+        "dive" => "order-dive",
+        "buildSiloTactical" => "order-silo_build_tactical",
+        "buildSiloNuke" => "order-silo_build_nuke",
+        "buildAssist" | "guard" | "assistCommander" => "order-guard",
+        "attack" | "formAttack" | "retarget" => "order-attack",
+        "nuke" => "order-launch_nuke",
+        "tactical" => "order-launch_tactical",
+        "teleport" => "order-teleport",
+        "patrol" | "formPatrol" => "order-patrol",
+        "ferry" => "order-ferry",
+        "reclaim" => "order-reclaim",
+        "repair" => "order-repair",
+        // The game draws capturing with this one.
+        "capture" => "order-convert",
+        "transportLoadUnits" | "transportReverseLoadUnits" => "order-load",
+        "transportUnloadUnits" | "transportUnloadSpecificUnits" | "detachFromTransport" => {
+            "order-unload"
+        }
+        "script" => "order-enhancement",
+        "sacrifice" => "order-sacrifice",
+        "pause" => "order-pause",
+        "overCharge" => "order-overcharge",
+        "aggressiveMove" | "formAggressiveMove" => "order-attack_move",
+        "specialAction" => "order-activate_weapon",
+        "dock" => "order-dock",
+        _ => return None,
+    })
+}
+
 /// `12:34`, and `1:02:03` once a game passes the hour.
 pub fn format_game_time(ticks: u32) -> String {
     let seconds = ticks / TICKS_PER_SECOND;
@@ -180,6 +215,8 @@ pub struct AnalysedPlayer {
     pub color_index: i32,
     pub color: &'static str,
     pub team: i32,
+    /// Counted from 1; 0 when the file names none.
+    pub start_spot: i32,
     pub country: String,
     pub rating: Option<i32>,
     pub commands: usize,
@@ -211,6 +248,7 @@ pub fn analysed_players(analysis: &ReplayAnalysis) -> Vec<AnalysedPlayer> {
                 color_index: army.color,
                 color: player_color(army.color),
                 team: army.team,
+                start_spot: army.start_spot,
                 country: army.country.clone(),
                 rating: army.rating,
                 commands,
@@ -234,6 +272,65 @@ pub fn chart_players(analysis: &ReplayAnalysis) -> Vec<AnalysedPlayer> {
     analysed_players(analysis)
         .into_iter()
         .filter(|player| player.source < 0 || seen.insert(player.source))
+        .collect()
+}
+
+/// The heading of a team, by the game's number: 1 is no team, 2 is Team 1.
+pub fn team_title(team: i32) -> String {
+    if team > 1 {
+        t_args("replays.events.team", &[("team", &(team - 1).to_string())])
+    } else {
+        t("replays.roster.freeForAll")
+    }
+}
+
+/// Order players by team, and within one by start position.
+pub fn sort_by_position(players: &mut [AnalysedPlayer]) {
+    players.sort_by_key(|player| (player.team, player.start_spot));
+}
+
+/// The two teams of a game that has exactly two.
+pub fn two_teams(teams: impl IntoIterator<Item = i32>) -> Option<[i32; 2]> {
+    let teams: std::collections::BTreeSet<i32> = teams.into_iter().collect();
+    let mut teams = teams.into_iter();
+    match (teams.next(), teams.next(), teams.next()) {
+        (Some(one), Some(other), None) if one > 1 => Some([one, other]),
+        _ => None,
+    }
+}
+
+/// Positions of `players` in rows of two. With two teams, each has its own
+/// side and the players of mirrored start positions share a row: the game
+/// numbers them in pairs, 1 and 2, 3 and 4. Without, they follow each other
+/// by team and position.
+pub fn mirror_rows(players: &[AnalysedPlayer]) -> Vec<[Option<usize>; 2]> {
+    let mut order: Vec<usize> = (0..players.len()).collect();
+    order.sort_by_key(|&ix| (players[ix].team, players[ix].start_spot));
+    let Some([one, _]) = two_teams(players.iter().map(|player| player.team)) else {
+        return order
+            .chunks(2)
+            .map(|row| [row.first().copied(), row.get(1).copied()])
+            .collect();
+    };
+    let (left, right): (Vec<usize>, Vec<usize>) =
+        order.into_iter().partition(|&ix| players[ix].team == one);
+    let pair = |ix: usize| (players[ix].start_spot - 1).div_euclid(2);
+    let distinct = |side: &[usize]| {
+        side.iter().all(|&ix| players[ix].start_spot > 0)
+            && side.windows(2).all(|two| pair(two[0]) != pair(two[1]))
+    };
+    if distinct(&left) && distinct(&right) {
+        let mut rows: BTreeMap<i32, [Option<usize>; 2]> = BTreeMap::new();
+        for (side, members) in [left, right].into_iter().enumerate() {
+            for ix in members {
+                rows.entry(pair(ix)).or_default()[side] = Some(ix);
+            }
+        }
+        return rows.into_values().collect();
+    }
+    // Teams that do not sit on mirrored positions: side by side in order.
+    (0..left.len().max(right.len()))
+        .map(|row| [left.get(row).copied(), right.get(row).copied()])
         .collect()
 }
 
@@ -478,63 +575,6 @@ pub fn blur_bins(bins: &HeatmapBins, radius: usize) -> HeatmapBins {
     }
 }
 
-/// The unit categories the simulation reports, in display order.
-pub const UNIT_CATEGORIES: [&str; 12] = [
-    "land",
-    "air",
-    "naval",
-    "structures",
-    "engineer",
-    "transportation",
-    "cdr",
-    "sacu",
-    "tech1",
-    "tech2",
-    "tech3",
-    "experimental",
-];
-
-/// Token name (without `--color-`) for each unit category bar.
-pub fn unit_category_token(category: &str) -> Option<&'static str> {
-    match category {
-        "land" => Some("unit-land"),
-        "air" => Some("unit-air"),
-        "naval" => Some("unit-naval"),
-        "structures" => Some("unit-structures"),
-        "engineer" => Some("unit-engineer"),
-        "transportation" => Some("unit-transportation"),
-        "cdr" => Some("unit-cdr"),
-        "sacu" => Some("unit-sacu"),
-        "tech1" => Some("unit-tech1"),
-        "tech2" => Some("unit-tech2"),
-        "tech3" => Some("unit-tech3"),
-        "experimental" => Some("unit-experimental"),
-        _ => None,
-    }
-}
-
-/// Translation key for a unit category or resource/count measure.
-pub fn stat_label_key(key: &str) -> Option<&'static str> {
-    match key {
-        "land" => Some("replays.insights.unit.land"),
-        "air" => Some("replays.insights.unit.air"),
-        "naval" => Some("replays.insights.unit.naval"),
-        "structures" => Some("replays.insights.unit.structures"),
-        "engineer" => Some("replays.insights.unit.engineer"),
-        "transportation" => Some("replays.insights.unit.transportation"),
-        "cdr" => Some("replays.insights.unit.cdr"),
-        "sacu" => Some("replays.insights.unit.sacu"),
-        "tech1" => Some("replays.insights.unit.tech1"),
-        "tech2" => Some("replays.insights.unit.tech2"),
-        "tech3" => Some("replays.insights.unit.tech3"),
-        "experimental" => Some("replays.insights.unit.experimental"),
-        "mass" => Some("replays.insights.mass"),
-        "energy" => Some("replays.insights.energy"),
-        "count" => Some("replays.insights.count"),
-        _ => None,
-    }
-}
-
 /// `1.2M`, `340k`, `900`: compact bar labels.
 pub fn compact_number(value: f64) -> String {
     let magnitude = value.abs();
@@ -563,13 +603,56 @@ pub fn is_observer_team(team: i32) -> bool {
     team < 0
 }
 
-pub fn channel_label(channel: &str) -> String {
-    match channel {
-        "all" => t("replays.insights.channelAll"),
-        "allies" => t("replays.insights.channelAllies"),
-        "" => String::new(),
-        _ => t("replays.insights.channelWhisper"),
+/// Who a chat line was for. Each has its own column in the Chat tab.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum ChatLane {
+    All,
+    /// One team among themselves, by the game's team number.
+    Team(i32),
+    /// Allied lines of players whose team is not known.
+    Allies,
+    Whisper,
+}
+
+impl ChatLane {
+    pub fn of(message: &ReplayChatMessage, teams: &HashMap<String, i32>) -> Self {
+        match message.to.as_str() {
+            "all" | "" => Self::All,
+            "allies" => match teams.get(&message.sender) {
+                Some(&team) if team > 1 => Self::Team(team),
+                _ => Self::Allies,
+            },
+            _ => Self::Whisper,
+        }
     }
+
+    pub fn title(self) -> String {
+        match self {
+            Self::Team(team) => t_args(
+                "replays.insights.teamChat",
+                &[("team", &(team - 1).to_string())],
+            ),
+            Self::All => t("replays.insights.channelAll"),
+            Self::Allies => t("replays.insights.channelAllies"),
+            Self::Whisper => t("replays.insights.channelWhisper"),
+        }
+    }
+}
+
+/// Lines sorted into their lanes: the talk to everyone, then each team's.
+pub fn chat_lanes(
+    messages: &[ReplayChatMessage],
+    rows: &[usize],
+    teams: &HashMap<String, i32>,
+) -> Vec<(ChatLane, Vec<usize>)> {
+    let mut lanes: BTreeMap<ChatLane, Vec<usize>> = BTreeMap::new();
+    for &ix in rows {
+        lanes
+            .entry(ChatLane::of(&messages[ix], teams))
+            .or_default()
+            .push(ix);
+    }
+    lanes.into_iter().collect()
 }
 
 /// `1:23:45`, the way replay chat stamps a line.
@@ -708,8 +791,6 @@ pub struct ChatIndex {
     /// Lowercased sender and message, by line.
     lowered: Vec<(String, String)>,
     transfer: Vec<bool>,
-    /// The channels lines were sent to, sorted, without the empty one.
-    pub channels: Vec<String>,
     pub has_transfers: bool,
 }
 
@@ -723,38 +804,19 @@ impl ChatIndex {
             .iter()
             .map(|m| is_transfer_message(&m.message))
             .collect();
-        let channels = messages
-            .iter()
-            .map(|m| m.to.as_str())
-            .filter(|ch| !ch.is_empty())
-            .collect::<std::collections::BTreeSet<_>>()
-            .into_iter()
-            .map(str::to_owned)
-            .collect();
         Self {
             has_transfers: transfer.iter().any(|&t| t),
             lowered,
             transfer,
-            channels,
         }
     }
 
-    /// Positions of the lines sent to `channel` (any when empty) that pass
-    /// the transfers choice and contain `needle` (already lowercased and
+    /// Positions of the lines that pass the transfers choice and contain `needle` (already lowercased and
     /// trimmed) in their sender or text. The sender filter is not applied:
     /// the sender list counts lines before it.
-    pub fn matching(
-        &self,
-        messages: &[ReplayChatMessage],
-        channel: &str,
-        transfers: ReplayChatTransfers,
-        needle: &str,
-    ) -> Vec<usize> {
-        (0..messages.len())
+    pub fn matching(&self, transfers: ReplayChatTransfers, needle: &str) -> Vec<usize> {
+        (0..self.lowered.len())
             .filter(|&ix| {
-                if !channel.is_empty() && messages[ix].to != channel {
-                    return false;
-                }
                 if transfers != ReplayChatTransfers::Show
                     && matches!(transfers, ReplayChatTransfers::Hide) == self.transfer[ix]
                 {
@@ -854,8 +916,194 @@ pub fn game_option_label(key: &str) -> String {
     };
     match label_key {
         Some(catalog_key) => t(catalog_key),
-        None => key.to_owned(),
+        None => spaced_words(key),
     }
+}
+
+/// `RandomMap`, `dynamic_spawn`: an identifier as separate words.
+pub fn spaced_words(id: &str) -> String {
+    let chars: Vec<char> = id.chars().collect();
+    let mut out = String::with_capacity(id.len() + 6);
+    for (i, &ch) in chars.iter().enumerate() {
+        if ch == '_' {
+            out.push(' ');
+            continue;
+        }
+        if i > 0 && ch.is_ascii_uppercase() {
+            let prev = chars[i - 1];
+            let before_word = chars.get(i + 1).is_some_and(char::is_ascii_lowercase);
+            if prev.is_ascii_lowercase()
+                || prev.is_ascii_digit()
+                || (prev.is_ascii_uppercase() && before_word)
+            {
+                out.push(' ');
+            }
+        }
+        out.push(ch);
+    }
+    match out.chars().next() {
+        Some(first) if first.is_ascii_lowercase() => {
+            format!("{}{}", first.to_ascii_uppercase(), &out[1..])
+        }
+        _ => out,
+    }
+}
+
+/// A recorded option's value in words: known names translated, lists and
+/// tables without their brackets.
+pub fn game_option_value(key: &str, value: &str) -> String {
+    use serde_json::Value;
+    let known = match value.to_ascii_lowercase().as_str() {
+        "true" | "yes" => Some("replays.optionValue.yes"),
+        "false" | "no" => Some("replays.optionValue.no"),
+        "on" | "enabled" => Some("replays.optionValue.on"),
+        "off" | "disabled" => Some("replays.optionValue.off"),
+        "none" => Some("replays.optionValue.none"),
+        "all" => Some("replays.optionValue.all"),
+        "allies" => Some("replays.optionValue.allies"),
+        "enemy" => Some("replays.optionValue.enemy"),
+        "normal" => Some("replays.optionValue.normal"),
+        "adjustable" => Some("replays.optionValue.adjustable"),
+        "explored" => Some("replays.optionValue.explored"),
+        "locked" => Some("replays.optionValue.locked"),
+        "unlocked" => Some("replays.optionValue.unlocked"),
+        "manual" => Some("replays.optionValue.manual"),
+        "tvsb" => Some("replays.optionValue.topBottom"),
+        "lvsr" => Some("replays.optionValue.leftRight"),
+        "pvsi" => Some("replays.optionValue.oddEven"),
+        "fixed" => Some("replays.optionValue.fixed"),
+        "random" => Some("replays.optionValue.random"),
+        "balanced" => Some("replays.optionValue.balanced"),
+        "balanced_reveal" => Some("replays.optionValue.balancedReveal"),
+        "balanced_reveal_mirrored" => Some("replays.optionValue.balancedRevealMirrored"),
+        "fullshare" => Some("replays.optionValue.fullShare"),
+        "shareuntildeath" => Some("replays.optionValue.shareUntilDeath"),
+        "sameasshare" => Some("replays.optionValue.sameAsShare"),
+        "explode" => Some("replays.optionValue.explode"),
+        "unionwhendisconnected" => Some("replays.optionValue.unionWhenDisconnected"),
+        "demoralization" => Some("replays.filters.victory.assassination"),
+        "domination" => Some("replays.filters.victory.supremacy"),
+        "eradication" => Some("replays.filters.victory.annihilation"),
+        "sandbox" => Some("replays.filters.victory.sandbox"),
+        _ => None,
+    };
+    if let Some(known) = known {
+        return t(known);
+    }
+    if key == "Timeouts" && value == "-1" {
+        return t("replays.optionValue.unlimited");
+    }
+    let scalar = |value: &Value| match value {
+        Value::String(text) => text.clone(),
+        other => other.to_string(),
+    };
+    match serde_json::from_str::<Value>(value) {
+        Ok(Value::Object(fields)) => {
+            let mut fields: Vec<(&String, &Value)> = fields.iter().collect();
+            fields.sort_by_key(|(key, _)| (key.parse::<i64>().unwrap_or(i64::MAX), *key));
+            // A table of switches reads best as the ones that are on.
+            if fields.iter().all(|(_, value)| value.is_boolean()) {
+                let on: Vec<&str> = fields
+                    .iter()
+                    .filter(|(_, value)| value.as_bool() == Some(true))
+                    .map(|(key, _)| key.as_str())
+                    .collect();
+                return if on.is_empty() {
+                    t("replays.optionValue.none")
+                } else {
+                    on.join(", ")
+                };
+            }
+            fields
+                .iter()
+                .map(|(key, value)| format!("{key}: {}", scalar(value)))
+                .collect::<Vec<_>>()
+                .join(", ")
+        }
+        Ok(Value::Array(items)) if items.is_empty() => t("replays.optionValue.none"),
+        Ok(Value::Array(items)) => items.iter().map(scalar).collect::<Vec<_>>().join(", "),
+        Ok(Value::Number(number)) if number.is_f64() => {
+            let rounded = (number.as_f64().unwrap_or_default() * 100.).round() / 100.;
+            rounded.to_string()
+        }
+        _ => value.to_owned(),
+    }
+}
+
+/// What the lobby recorded about one player beside the options.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct LobbyPlayer {
+    pub name: String,
+    pub rating: Option<i64>,
+    pub clan: String,
+    pub division: String,
+}
+
+/// Options that are tables of players or places, not settings of the game.
+pub fn is_table_option(key: &str) -> bool {
+    matches!(
+        key,
+        "Ratings" | "ClanTags" | "Divisions" | "RandomPositionGroups"
+    )
+}
+
+/// The players of the `Ratings`, `ClanTags` and `Divisions` options in one
+/// list, the highest rating first.
+pub fn lobby_players(options: &[ReplayGameOption]) -> Vec<LobbyPlayer> {
+    let mut players: BTreeMap<String, LobbyPlayer> = BTreeMap::new();
+    for option in options {
+        if !matches!(option.key.as_str(), "Ratings" | "ClanTags" | "Divisions") {
+            continue;
+        }
+        let Ok(fields) =
+            serde_json::from_str::<serde_json::Map<String, serde_json::Value>>(&option.value)
+        else {
+            continue;
+        };
+        for (name, value) in fields {
+            let player = players.entry(name.clone()).or_insert_with(|| LobbyPlayer {
+                name,
+                ..Default::default()
+            });
+            let text = value.as_str().unwrap_or_default().trim().to_owned();
+            match option.key.as_str() {
+                "Ratings" => player.rating = value.as_f64().map(|rating| rating.round() as i64),
+                "ClanTags" => player.clan = text,
+                _ => player.division = text,
+            }
+        }
+    }
+    let mut players: Vec<LobbyPlayer> = players.into_values().collect();
+    players.sort_by_key(|player| std::cmp::Reverse(player.rating));
+    players
+}
+
+/// `RandomPositionGroups`: each team and the start positions it drew from.
+pub fn position_groups(options: &[ReplayGameOption]) -> Vec<(i32, Vec<i64>)> {
+    let Some(groups) = options
+        .iter()
+        .find(|option| option.key == "RandomPositionGroups")
+        .and_then(|option| {
+            serde_json::from_str::<serde_json::Map<String, serde_json::Value>>(&option.value).ok()
+        })
+    else {
+        return Vec::new();
+    };
+    let mut groups: Vec<(i32, Vec<i64>)> = groups
+        .iter()
+        .filter_map(|(team, spots)| {
+            let number = |spot: &serde_json::Value| spot.as_f64().map(|spot| spot as i64);
+            let mut spots: Vec<i64> = match spots {
+                serde_json::Value::Object(spots) => spots.values().filter_map(number).collect(),
+                serde_json::Value::Array(spots) => spots.iter().filter_map(number).collect(),
+                _ => return None,
+            };
+            spots.sort_unstable();
+            Some((team.parse().ok()?, spots))
+        })
+        .collect();
+    groups.sort();
+    groups
 }
 
 // ---- `replayEvents.ts`
@@ -1635,8 +1883,107 @@ mod tests {
         }
     }
 
+    fn seat(team: i32, start_spot: i32) -> AnalysedPlayer {
+        AnalysedPlayer {
+            source: start_spot,
+            name: format!("P{start_spot}"),
+            faction: 1,
+            color_index: 1,
+            color: "#ffffff",
+            team,
+            start_spot,
+            country: String::new(),
+            rating: None,
+            commands: 0,
+            last_tick: 0,
+            per_minute: None,
+        }
+    }
+
     #[test]
-    fn chat_index_filters_by_channel_transfers_and_search() {
+    fn mirrored_positions_share_a_row() {
+        let spots = |players: &[AnalysedPlayer]| -> Vec<[i32; 2]> {
+            mirror_rows(players)
+                .into_iter()
+                .map(|row| row.map(|ix| ix.map_or(0, |ix| players[ix].start_spot)))
+                .collect()
+        };
+        let players = [seat(3, 6), seat(2, 5), seat(3, 2), seat(2, 1), seat(3, 4)];
+        assert_eq!(spots(&players), vec![[1, 2], [0, 4], [5, 6]]);
+        // One side holding both positions of a pair: only the order is left.
+        let players = [seat(2, 1), seat(2, 2), seat(3, 3), seat(3, 4)];
+        assert_eq!(spots(&players), vec![[1, 3], [2, 4]]);
+        // No teams.
+        let players = [seat(1, 3), seat(1, 1), seat(1, 2)];
+        assert_eq!(spots(&players), vec![[1, 2], [3, 0]]);
+    }
+
+    #[test]
+    fn lobby_tables_are_read_from_their_options() {
+        let option = |key: &str, value: &str| ReplayGameOption {
+            key: key.into(),
+            value: value.into(),
+        };
+        let options = [
+            option("Ratings", r#"{"Ann":900,"Bob":1500.4}"#),
+            option("ClanTags", r#"{"Ann":"abc","Bob":""}"#),
+            option("Divisions", r#"{"Bob":"diamond V"}"#),
+            option(
+                "RandomPositionGroups",
+                r#"{"3":{"1":2,"2":4},"2":{"1":3,"2":1}}"#,
+            ),
+        ];
+        let players = lobby_players(&options);
+        assert_eq!(players[0].name, "Bob");
+        assert_eq!(players[0].rating, Some(1500));
+        assert_eq!(players[0].division, "diamond V");
+        assert_eq!(players[1].clan, "abc");
+        assert_eq!(
+            position_groups(&options),
+            vec![(2, vec![1, 3]), (3, vec![2, 4])]
+        );
+        assert_eq!(
+            game_option_value("SpawnMex", r#"{"13":true,"7":true,"8":false}"#),
+            "7, 13"
+        );
+        assert_eq!(game_option_value("Quality", "93.80999755859375"), "93.81");
+        assert_eq!(
+            spaced_words("RandomPositionGroups"),
+            "Random Position Groups"
+        );
+        assert_eq!(spaced_words("dynamic_spawn"), "Dynamic spawn");
+    }
+
+    #[test]
+    fn chat_lanes_keep_teams_apart() {
+        let line = |sender: &str, to: &str| ReplayChatMessage {
+            sender: sender.into(),
+            message: String::new(),
+            time_seconds: 0,
+            to: to.into(),
+        };
+        let messages = [
+            line("Ann", "allies"),
+            line("Bob", "allies"),
+            line("Ann", "all"),
+            line("Viewer", "allies"),
+            line("Bob", "Ann"),
+        ];
+        let teams = HashMap::from([("Ann".to_owned(), 2), ("Bob".to_owned(), 3)]);
+        assert_eq!(
+            chat_lanes(&messages, &[0, 1, 2, 3, 4], &teams),
+            vec![
+                (ChatLane::All, vec![2]),
+                (ChatLane::Team(2), vec![0]),
+                (ChatLane::Team(3), vec![1]),
+                (ChatLane::Allies, vec![3]),
+                (ChatLane::Whisper, vec![4]),
+            ]
+        );
+    }
+
+    #[test]
+    fn chat_index_filters_by_transfers_and_search() {
         let line = |sender: &str, to: &str, message: &str| ReplayChatMessage {
             sender: sender.into(),
             message: message.into(),
@@ -1650,23 +1997,15 @@ mod tests {
             line("Hawk", "allies", "need energy"),
         ];
         let index = ChatIndex::new(&messages);
-        assert_eq!(index.channels, vec!["all", "allies"]);
         assert!(index.has_transfers);
 
         let show = ReplayChatTransfers::Show;
-        assert_eq!(index.matching(&messages, "", show, ""), vec![0, 1, 2, 3]);
-        assert_eq!(index.matching(&messages, "allies", show, ""), vec![1, 3]);
-        assert_eq!(
-            index.matching(&messages, "", ReplayChatTransfers::Hide, ""),
-            vec![0, 2, 3]
-        );
-        assert_eq!(
-            index.matching(&messages, "", ReplayChatTransfers::Only, ""),
-            vec![1]
-        );
+        assert_eq!(index.matching(show, ""), vec![0, 1, 2, 3]);
+        assert_eq!(index.matching(ReplayChatTransfers::Hide, ""), vec![0, 2, 3]);
+        assert_eq!(index.matching(ReplayChatTransfers::Only, ""), vec![1]);
         // Sender or text, either case.
-        assert_eq!(index.matching(&messages, "", show, "hawk"), vec![0, 1, 3]);
-        assert_eq!(index.matching(&messages, "", show, "well"), vec![0]);
+        assert_eq!(index.matching(show, "hawk"), vec![0, 1, 3]);
+        assert_eq!(index.matching(show, "well"), vec![0]);
     }
 
     #[test]
