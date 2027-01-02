@@ -361,7 +361,13 @@ export function LocalReplaySearch({
             </label>
             <label className="vault-field">
               <span className="vault-field-label">{t("replays.search.simMod")}</span>
-              <input className="vault-input" type="search" value={form.simMod} onChange={(event) => set("simMod", event.target.value)} />
+              <input
+                className="vault-input"
+                type="search"
+                value={form.simMod}
+                title={t("replays.search.simModTooltip")}
+                onChange={(event) => set("simMod", event.target.value)}
+              />
             </label>
             <label className="vault-field">
               <span className="vault-field-label">{t("replays.search.playedAfter")}</span>

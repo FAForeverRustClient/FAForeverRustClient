@@ -130,8 +130,8 @@ export function ReplayGameTypeField({ form, featuredMods, set }: Pick<Props, "fo
           The vault's other featured mods (Phantom-X, Murderparty and the
           like) are not offered: searching for them turned up no replays, and
           a filter that only comes back empty is worse than none. Sim mods
-          such as Total Mayhem cannot be filtered on at all: the vault does
-          not record which ones a game ran with. */}
+          such as Total Mayhem are a field of their own under "More filters":
+          the vault does not record them, only the replay files do. */}
       <div className="vault-field vault-search-mode search-panel-field">
         <MultiSelect
           label={t("lobby.host.gameType")}
@@ -243,6 +243,20 @@ export function AdvancedReplayFilters({ form, set, setRange, tagOptions, selecte
           />
         </label>
 
+        {/* Which simulation mods the game ran with. Only the replay files say
+            so, which is why this search ends after a few hundred games: the
+            note below the form says it once the field is used. */}
+        <label className="vault-field">
+          <span className="vault-field-label">{t("replays.search.simMod")}</span>
+          <input
+            className="vault-input"
+            type="search"
+            value={form.simMods ?? ""}
+            title={t("replays.filters.simModNote")}
+            onChange={(e) => set("simMods", e.target.value)}
+          />
+        </label>
+
         {/* The reader's own tags (#324). The vault has never heard of them,
             so the picked tags become the ids of the games carrying them, and
             the search asks for exactly those. */}
@@ -297,18 +311,15 @@ export function AdvancedReplayFilters({ form, set, setRange, tagOptions, selecte
         </label>
       </div>
 
-      {/* One filter the API cannot answer, so the client applies it to the
-          page it got back. That makes a page shorter than the page size, which
+      {/* Two filters the API cannot answer, so the client applies them to what
+          it got back. That makes a search slower and its total unknown, which
           looks like a bug unless the form says otherwise. */}
-      {hasLocalFilter(form) && (
+      {(form.minPlayers !== null || form.maxPlayers !== null) && (
         <p className="muted vault-search-note">{t("replays.filters.localFilterNote")}</p>
+      )}
+      {(form.simMods ?? "").trim() !== "" && (
+        <p className="muted vault-search-note">{t("replays.filters.simModNote")}</p>
       )}
     </div>
   );
-}
-
-/** Mirrors `ReplayQuery::has_local_filter` in faf-domain. */
-/** Mirrors `ReplayQuery::has_local_filter`: the one filter the API cannot do. */
-function hasLocalFilter(q: ReplayQuery): boolean {
-  return q.minPlayers !== null || q.maxPlayers !== null;
 }

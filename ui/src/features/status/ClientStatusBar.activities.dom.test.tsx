@@ -25,6 +25,20 @@ const apply = (...events: FrontendUpdate[]) => events.forEach(applyEvent);
 /** The task slot's bar, by the name it gives the work. */
 const bar = (name: string) => screen.getByRole("progressbar", { name });
 
+describe("ClientStatusBar connection", () => {
+  it("says that FAF does not answer instead of connecting forever", () => {
+    render(<ClientStatusBar />);
+    apply({ kind: "Lobby", event: { type: "connecting" } });
+    expect(screen.getByText("FAF connecting")).toBeTruthy();
+
+    apply({ kind: "Lobby", event: { type: "serverNotAnswering" } });
+    expect(screen.getByText("FAF no answer, retrying")).toBeTruthy();
+
+    apply({ kind: "Lobby", event: { type: "connected" } });
+    expect(screen.getByText("FAF connected")).toBeTruthy();
+  });
+});
+
 describe("ClientStatusBar background activities", () => {
   it("shows a map install's download measured, and calls it off from the bar", async () => {
     const user = userEvent.setup();

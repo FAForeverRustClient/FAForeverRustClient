@@ -21,6 +21,8 @@ use crate::i18n::{t, t_args};
 use crate::map3d::{start, Command, Event, Failure, Picture, Shown, EVERYTHING};
 use crate::theme::{icon, tokens};
 
+mod wrap;
+
 const WHEEL_STEP: f32 = 1.0015;
 /// What a line of the wheel counts as, in pixels.
 const LINE_PIXELS: f32 = 33.;
@@ -176,6 +178,8 @@ struct Map3dView {
     /// button.
     tilting: bool,
     pointer: Option<Point<Pixels>>,
+    /// The cursor was just brought back in on the other side of the picture.
+    jump: Option<wrap::Jump>,
     _events: Task<()>,
 }
 
@@ -218,6 +222,7 @@ impl Map3dView {
             over: false,
             tilting: false,
             pointer: None,
+            jump: None,
             _events,
         }
     }
@@ -249,9 +254,23 @@ impl Map3dView {
         }
     }
 
-    fn turn_or_move(&mut self, position: Point<Pixels>) {
+    /// Every move of the mouse in the window, and past it while a button is
+    /// held: a drag does not end where the picture does.
+    fn turn_or_move(&mut self, event: &MouseMoveEvent, window: &Window, cx: &mut Context<Self>) {
+        let position = event.position;
+        if self.jump.is_some_and(|jump| jump.precedes(position)) {
+            return;
+        }
+        self.jump = None;
+        // Let go where this window did not hear of it, such as over another
+        // program that took the focus.
+        if self.held && event.pressed_button.is_none() {
+            self.held = false;
+            cx.notify();
+        }
         let last = self.pointer.replace(position);
-        let width = f32::from(self.stage.get().size.width);
+        let stage = self.stage.get();
+        let width = f32::from(stage.size.width);
         let Some(last) = last.filter(|_| width > 0.) else {
             return;
         };
@@ -263,6 +282,14 @@ impl Map3dView {
             self.send(Command::Turn(dx, dy));
         } else if self.held {
             self.send(Command::Shove(dx, dy));
+        }
+        // Without a button, only a cursor that was over the picture is kept
+        // there: the space bar also works while it is elsewhere.
+        if window.is_window_active() && (self.held || (self.tilting && stage.contains(&last))) {
+            self.jump = wrap::carry_on(position, stage, window.scale_factor());
+            if let Some(jump) = self.jump {
+                self.pointer = Some(jump.to);
+            }
         }
     }
 
@@ -308,6 +335,8 @@ impl Map3dView {
         let colors = tokens(cx).clone();
         let measured = self.stage.clone();
         let view = cx.entity().downgrade();
+        let moved = view.clone();
+        let left = view.clone();
         let ratio = window.scale_factor().min(2.);
         let busy = match self.status {
             Status::Loading => Some("maps.view3d.loading"),
@@ -354,7 +383,25 @@ impl Map3dView {
                             }
                         });
                     },
-                    |_, _, _, _| {},
+                    // The window's own moves: an element only hears of those
+                    // over it, which ended every drag at the dialog's edge.
+                    move |_, _, window, _| {
+                        window.on_mouse_event(move |event: &MouseMoveEvent, phase, window, cx| {
+                            if phase == DispatchPhase::Capture {
+                                let _ = moved
+                                    .update(cx, |view, cx| view.turn_or_move(event, window, cx));
+                            }
+                        });
+                        window.on_mouse_event(move |_: &MouseExitEvent, phase, _, cx| {
+                            if phase == DispatchPhase::Capture {
+                                let _ = left.update(cx, |view, _| {
+                                    if !view.held {
+                                        view.pointer = None;
+                                    }
+                                });
+                            }
+                        });
+                    },
                 )
                 .absolute()
                 .size_full(),
@@ -383,12 +430,7 @@ impl Map3dView {
                     .child(icon("refresh").size(px(15.)))
                     .child(t(label))
             }))
-            .on_hover(cx.listener(|view, over: &bool, _, _| {
-                view.over = *over;
-                if !*over && !view.held {
-                    view.pointer = None;
-                }
-            }))
+            .on_hover(cx.listener(|view, over: &bool, _, _| view.over = *over))
             .on_mouse_down(MouseButton::Left, cx.listener(Self::hold))
             .on_mouse_down(MouseButton::Middle, cx.listener(Self::hold))
             .on_mouse_up(MouseButton::Left, cx.listener(Self::let_go))
@@ -414,6 +456,7 @@ impl Map3dView {
     fn hold(&mut self, event: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         self.held = true;
         self.pointer = Some(event.position);
+        self.jump = None;
         window.focus(&self.focus, cx);
         cx.notify();
     }
@@ -521,9 +564,6 @@ impl Render for Map3dView {
                     cx.stop_propagation();
                     cx.notify();
                 }
-            }))
-            .on_mouse_move(cx.listener(|view, event: &MouseMoveEvent, _, _| {
-                view.turn_or_move(event.position);
             }))
             .child(header);
         if !window.is_window_active() {

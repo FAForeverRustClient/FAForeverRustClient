@@ -107,6 +107,22 @@ describe("Online replay search and paging", () => {
   });
 });
 
+describe("Online replay search for simulation mods", () => {
+  it("sends the mods, and says how far such a search reads", async () => {
+    const user = userEvent.setup();
+    mountVault();
+    titleField();
+    const mods = screen.getByLabelText<HTMLInputElement>("Simulation mod");
+    expect(screen.queryByText(/newest few hundred games/)).toBeNull();
+
+    await user.type(mods, "Mayhem, BlackOps");
+    expect(screen.getByText(/newest few hundred games/)).toBeTruthy();
+    await user.type(mods, "{Enter}");
+
+    expect(searches()).toEqual([{ ...executed, simMods: "Mayhem, BlackOps", page: 1 }]);
+  });
+});
+
 describe("Online replay search filter checkboxes", () => {
   it("draws the three search adjustments as checkboxes that run the search", async () => {
     const user = userEvent.setup();

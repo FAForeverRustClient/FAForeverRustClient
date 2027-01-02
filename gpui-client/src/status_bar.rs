@@ -76,6 +76,7 @@ struct Model {
     version: String,
     cache: Option<CacheSource>,
     lobby: LobbyStatus,
+    lobby_not_answering: bool,
     chat: ChatStatus,
     player_name: Option<String>,
     task: Task,
@@ -570,6 +571,7 @@ fn task_is_none(state: &AppState) -> bool {
 
 fn model_unchanged(current: &Model, state: &AppState) -> bool {
     current.lobby == state.lobby.status
+        && current.lobby_not_answering == state.lobby.server_not_answering
         && current.chat == state.chat.status
         && current.cache == cache_source(state)
         && current.show_join_progress == state.settings.game.show_join_progress
@@ -589,6 +591,7 @@ fn model(state: &AppState) -> Model {
         cache: cache_source(state),
         version: state.session.backend_version.clone(),
         lobby: state.lobby.status,
+        lobby_not_answering: state.lobby.server_not_answering,
         chat: state.chat.status,
         player_name: state.auth.player.as_ref().map(|player| player.name.clone()),
         task: task(state),
@@ -973,6 +976,9 @@ impl StatusBar {
         };
         let state_label = t(match status {
             ConnectionState::Connected => "status.connection.connected",
+            ConnectionState::Connecting if faf && self.model.lobby_not_answering => {
+                "status.connection.notAnswering"
+            }
             ConnectionState::Connecting => "status.connection.connecting",
             ConnectionState::Disconnected => "status.connection.disconnected",
         });
@@ -1303,6 +1309,16 @@ mod tests {
         assert_eq!(cache_source(&state), Some(CacheSource::News));
         state.nav.active_tab = Tab::Chat;
         assert_eq!(cache_source(&state), None);
+    }
+
+    #[test]
+    fn a_server_error_redraws_the_lobby_status() {
+        let mut state = AppState::default();
+        state.lobby.status = LobbyStatus::Connecting;
+        let connecting = model(&state);
+        state.lobby.server_not_answering = true;
+        assert!(!model_unchanged(&connecting, &state));
+        assert!(model(&state).lobby_not_answering);
     }
 
     #[test]

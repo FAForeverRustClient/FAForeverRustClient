@@ -296,6 +296,7 @@ export function LobbyView() {
           viewMode={gameView}
           status={lobby.status}
           unavailable={lobby.unavailable}
+          serverNotAnswering={lobby.serverNotAnswering}
           join={lobby.join}
           onJoin={requestJoin}
           onPreview={setPreviewGame}

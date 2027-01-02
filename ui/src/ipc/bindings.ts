@@ -5391,7 +5391,12 @@ export type LobbyCommand = { type: "connect" } | { type: "join"; payload: {
 	action: ModeratorAction,
 } } | { type: "disconnect" };
 
-export type LobbyEvent = { type: "connecting" } | { type: "connected" } |
+export type LobbyEvent = { type: "connecting" } |
+/**
+ *  [`Self::Connecting`] again, because the server answered the last
+ *  attempt with an error: see [`LobbyState::server_not_answering`].
+ */
+{ type: "serverNotAnswering" } | { type: "connected" } |
 /**
  *  This client has no lobby, with the reason: see
  *  [`LobbyState::unavailable`].
@@ -5539,6 +5544,12 @@ export type LobbyState = {
 	 *  lobby stays disconnected and the way to connect is not offered.
 	 */
 	unavailable: LobbyUnavailable | null,
+	/**
+	 *  The last attempt to connect got a server error (an HTTP 5xx) instead of
+	 *  a connection, and the client is trying again. FAF's side is down, which
+	 *  "connecting" alone made look like a broken client.
+	 */
+	serverNotAnswering: boolean,
 };
 
 export type LobbyStatus = "disconnected" | "connecting" | "connected";
@@ -10481,6 +10492,14 @@ export type ReplayQuery = {
 	 *  A list, not one value: the Java client's mod filter is a checkbox list.
 	 */
 	featuredMods: string[],
+	/**
+	 *  Simulation mods the game ran with, comma-separated: every one of them
+	 *  has to match, each as a part of a mod's name.
+	 *
+	 *  The API does not record them, only the replay file does, so this is
+	 *  applied to the rows the API returned: see [`matches_sim_mods`].
+	 */
+	simMods?: string,
 	/**  Leaderboard technical names (`ladder_1v1`, `global`, …). Empty = any. */
 	leaderboards: string[],
 	/**  Factions any player took: 1=UEF, 2=Aeon, 3=Cybran, 4=Seraphim. */

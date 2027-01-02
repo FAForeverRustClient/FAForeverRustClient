@@ -80,6 +80,7 @@ export function applyGameChanges(list: Game[], upserted: Game[], removed: number
 export function reduceLobby(state: LobbyState, event: LobbyEvent): LobbyState {
   switch (event.type) {
     case "connecting":
+    case "serverNotAnswering":
       // A join belongs to one connection: the port reconnects on its own, and
       // a join the dropped socket left behind is one the server has already
       // forgotten. The lists stay, because the replacement connection resends
@@ -92,15 +93,16 @@ export function reduceLobby(state: LobbyState, event: LobbyEvent): LobbyState {
         status: "connecting",
         // A lobby being connected to is one this client has.
         unavailable: null,
+        serverNotAnswering: event.type === "serverNotAnswering",
         join: state.join.type === "launched" || state.join.type === "inGame" ? state.join : { type: "idle" },
         matchmaking: state.matchmaking.type === "launching" ? state.matchmaking : { type: "idle" },
       };
     case "connected":
-      return { ...state, status: "connected" };
+      return { ...state, status: "connected", serverNotAnswering: false };
     // This client has no lobby, decided before any socket could open. See
     // the Rust twin in `state/lobby.rs`.
     case "unavailable":
-      return { ...state, status: "disconnected", unavailable: event.payload.reason };
+      return { ...state, status: "disconnected", unavailable: event.payload.reason, serverNotAnswering: false };
     // Another tab asked for the host dialog; the Play tab opens it when it sees
     // this and clears it on close.
     case "hostPrepared":
@@ -260,6 +262,7 @@ export function reduceLobby(state: LobbyState, event: LobbyEvent): LobbyState {
       return {
         ...state,
         status: "disconnected",
+        serverNotAnswering: false,
         games: [],
         liveGames: [],
         join: gameKept(state) ? state.join : { type: "idle" },

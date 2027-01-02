@@ -1,0 +1,3 @@
+- Online replays can be searched by simulation mod, and by several at once. The search covers the newest 500 games that match your other filters.
+- Generated maps can be added to your favorites right after generating them.
+- The Local replay search accepts several simulation mods, separated by commas.

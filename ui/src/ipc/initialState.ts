@@ -133,7 +133,8 @@ export const INITIAL_STATE: AppState = {
     "avatarSelectionStatus": "idle",
     "avatarSelectionError": "",
     "hostPrefill": null,
-    "unavailable": null
+    "unavailable": null,
+    "serverNotAnswering": false
   },
   "replays": {
     "status": {
@@ -157,6 +158,7 @@ export const INITIAL_STATE: AppState = {
       "replayIds": [],
       "host": "",
       "featuredMods": [],
+      "simMods": "",
       "leaderboards": [],
       "factions": [],
       "victoryConditions": [],

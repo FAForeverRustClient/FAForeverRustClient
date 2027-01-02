@@ -65,6 +65,7 @@ pub(super) struct CoopView {
     coop: CoopState,
     leaderboard: Rc<Vec<CoopResult>>,
     status: LobbyStatus,
+    server_not_answering: bool,
     join: JoinState,
     games: Vec<Game>,
     displayed: Vec<usize>,
@@ -114,6 +115,7 @@ impl CoopView {
             coop: CoopState::default(),
             leaderboard: Rc::default(),
             status: LobbyStatus::Disconnected,
+            server_not_answering: false,
             join: JoinState::Idle,
             games: Vec::new(),
             displayed: Vec::new(),
@@ -220,8 +222,12 @@ impl CoopView {
                 self.leaderboard = Rc::new(std::mem::take(&mut self.coop.leaderboard));
             }
             if lobby {
-                if self.status != state.lobby.status || self.join != state.lobby.join {
+                if self.status != state.lobby.status
+                    || self.server_not_answering != state.lobby.server_not_answering
+                    || self.join != state.lobby.join
+                {
                     self.status = state.lobby.status;
+                    self.server_not_answering = state.lobby.server_not_answering;
                     self.join = state.lobby.join.clone();
                     changed = true;
                 }
@@ -816,6 +822,12 @@ impl CoopView {
                                 cx.listener(|this, _, _, cx| this.send(LobbyCommand::Connect, cx)),
                             ),
                     ),
+                ),
+                CoopEmptyReason::Connecting if self.server_not_answering => (
+                    "refresh",
+                    "lobby.browser.notAnswering",
+                    Some("lobby.browser.notAnsweringHint"),
+                    None,
                 ),
                 CoopEmptyReason::Connecting => ("refresh", "lobby.browser.connecting", None, None),
                 CoopEmptyReason::Filtered => (

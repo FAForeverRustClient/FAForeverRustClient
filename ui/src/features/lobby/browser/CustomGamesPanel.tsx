@@ -32,6 +32,8 @@ interface Props {
   status: LobbyStatus;
   /** Why this client has no lobby, which leaves nothing to reconnect to. */
   unavailable: LobbyUnavailable | null;
+  /** The last attempt to connect got a server error: FAF is down. */
+  serverNotAnswering: boolean;
   join: JoinState;
   onJoin: (game: Game) => void;
   onPreview: (game: Game) => void;
@@ -53,6 +55,7 @@ export function CustomGamesPanel({
   viewMode,
   status,
   unavailable,
+  serverNotAnswering,
   join,
   onJoin,
   onPreview,
@@ -78,6 +81,8 @@ export function CustomGamesPanel({
           {t("status.reconnect")}
         </Button>
       </EmptyState>
+    ) : status === "connecting" && serverNotAnswering ? (
+      <EmptyState icon="refresh" title={t("lobby.browser.notAnswering")} hint={t("lobby.browser.notAnsweringHint")} />
     ) : status === "connecting" ? (
       <EmptyState icon="refresh" title={t("lobby.browser.connecting")} />
     ) : totalGames === 0 ? (

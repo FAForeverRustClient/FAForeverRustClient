@@ -23,7 +23,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use faf_domain::state::{
-    Game, GameLaunch, HostGameConfig, LobbyEvent, NotificationKind, PlayerProfile,
+    Game, GameLaunch, HostGameConfig, LobbyEvent, ModsEvent, NotificationKind, PlayerProfile,
     PreparationPhase as DomainPreparationPhase, ReplayEvent,
 };
 use serde_json::Value;
@@ -452,18 +452,41 @@ pub(crate) async fn prepare_custom_join(
         return Ok(());
     }
 
-    // Conflicts travel out untouched: the caller turns them into the prompt
-    // that decides whether an installed mod version is allowed to be replaced.
-    ctx.ports
+    let prepared = ctx
+        .ports
         .mods
         .ensure_game_mods_cancellable(&game.sim_mods, replace_mods, called_off)
-        .await
-        .map_err(|error| match error {
-            ModPrepFailure::Conflicts(conflicts) => ModPrepFailure::Conflicts(conflicts),
-            ModPrepFailure::Failed(reason) => {
-                ModPrepFailure::Failed(format!("could not prepare simulation mods: {reason}"))
-            }
-        })
+        .await;
+    // Whatever came of it: a run that stopped at a conflict or at a failed
+    // download has installed the mods before that one.
+    if !game.sim_mods.is_empty() {
+        rescan_installed_mods(ctx, out).await;
+    }
+    // Conflicts travel out untouched: the caller turns them into the prompt
+    // that decides whether an installed mod version is allowed to be replaced.
+    prepared.map_err(|error| match error {
+        ModPrepFailure::Conflicts(conflicts) => ModPrepFailure::Conflicts(conflicts),
+        ModPrepFailure::Failed(reason) => {
+            ModPrepFailure::Failed(format!("could not prepare simulation mods: {reason}"))
+        }
+    })
+}
+
+/// Read the mods folder again after a join's preparation wrote to it.
+///
+/// The port installs a game's mods without an event, so the state went on
+/// listing the mods from before the join, and every further join of the same
+/// lobby asked to download them again (issue 1017).
+///
+/// No `InstalledLoading`: the list is not empty, and the download prompt only
+/// trusts one that is ready. A failed scan keeps the list that was there.
+async fn rescan_installed_mods(ctx: &ServiceCtx, out: &EventSink) {
+    match ctx.ports.mods.list_installed().await {
+        Ok(mods) => out.emit(ModsEvent::InstalledLoaded { mods }),
+        Err(reason) => {
+            tracing::warn!(%reason, "could not re-read the mods folder after preparing a join")
+        }
+    }
 }
 
 /// Prepare the map a host picked, before the host request reaches the server.

@@ -167,6 +167,13 @@ pub struct ReplayQuery {
     /// Featured mod technical names (`faf`, `ladder1v1`, …). Empty = any.
     /// A list, not one value: the Java client's mod filter is a checkbox list.
     pub featured_mods: Vec<String>,
+    /// Simulation mods the game ran with, comma-separated: every one of them
+    /// has to match, each as a part of a mod's name.
+    ///
+    /// The API does not record them, only the replay file does, so this is
+    /// applied to the rows the API returned: see [`matches_sim_mods`].
+    #[serde(default)]
+    pub sim_mods: String,
     /// Leaderboard technical names (`ladder_1v1`, `global`, …). Empty = any.
     pub leaderboards: Vec<String>,
     /// Factions any player took: 1=UEF, 2=Aeon, 3=Cybran, 4=Seraphim.
@@ -241,6 +248,7 @@ impl Default for ReplayQuery {
             replay_ids: Vec::new(),
             host: String::new(),
             featured_mods: Vec::new(),
+            sim_mods: String::new(),
             leaderboards: Vec::new(),
             factions: Vec::new(),
             victory_conditions: Vec::new(),
@@ -303,9 +311,10 @@ impl ReplayQuery {
     }
 
     /// Whether a replay the API returned survives the one filter the API
-    /// cannot express.
+    /// cannot express and the row can answer.
     ///
-    /// Only one is left: the number of players who actually took part.
+    /// Only one is left: the number of players who actually took part. (The
+    /// simulation mods are not on the row: see [`Self::sim_mods`].)
     /// `playerStats` is a to-many relation and RSQL cannot count one, so there
     /// is no clause to send and the rule is applied to the page after it
     /// arrives.
@@ -332,7 +341,12 @@ impl ReplayQuery {
     /// The view says so, because a page that comes back shorter than the page
     /// size otherwise looks like a bug.
     pub fn has_local_filter(&self) -> bool {
-        self.min_players.is_some() || self.max_players.is_some()
+        self.min_players.is_some() || self.max_players.is_some() || self.names_sim_mods()
+    }
+
+    /// Whether this search names any simulation mod.
+    pub fn names_sim_mods(&self) -> bool {
+        sim_mod_names(&self.sim_mods).next().is_some()
     }
 
     /// Whether this search has to read the vault page by page and decide on
@@ -341,6 +355,24 @@ impl ReplayQuery {
     pub fn needs_local_scan(&self) -> bool {
         self.has_local_filter() || self.sort_by.sorts_locally()
     }
+}
+
+/// The names in a comma-separated simulation mod search, in lower case.
+fn sim_mod_names(wanted: &str) -> impl Iterator<Item = String> + '_ {
+    wanted
+        .split(',')
+        .map(|name| name.trim().to_lowercase())
+        .filter(|name| !name.is_empty())
+}
+
+/// Whether a game that ran with `mods` answers a search for `wanted`: every
+/// comma-separated name in it is a part of some mod's name, in any case. An
+/// empty search matches every game.
+pub fn matches_sim_mods(wanted: &str, mods: &[String]) -> bool {
+    sim_mod_names(wanted).all(|name| {
+        mods.iter()
+            .any(|entry| entry.to_lowercase().contains(&name))
+    })
 }
 
 /// Widen a bare `YYYY-MM-DD` into the full instant the API demands.
@@ -1140,6 +1172,37 @@ mod tests {
         assert!(q.accepts_locally(8));
         assert!(!q.accepts_locally(3));
         assert!(!q.accepts_locally(9));
+    }
+
+    #[test]
+    fn a_sim_mod_search_wants_every_mod_it_names() {
+        let mods = ["Total Mayhem v1.3".to_owned(), "EcoManager".to_owned()];
+        assert!(matches_sim_mods("", &mods));
+        assert!(matches_sim_mods(" , ", &[]));
+        assert!(matches_sim_mods("total mayhem", &mods));
+        assert!(matches_sim_mods("MAYHEM, eco", &mods));
+        assert!(!matches_sim_mods("mayhem, blackops", &mods));
+        assert!(!matches_sim_mods("mayhem", &[]));
+    }
+
+    #[test]
+    fn sim_mods_are_a_local_filter_the_api_never_hears_of() {
+        let q = ReplayQuery {
+            sim_mods: "Total Mayhem".into(),
+            ..query()
+        };
+        let filter = build_filter(&q, None).unwrap_or_default();
+        assert!(!filter.contains("Mayhem"), "{filter}");
+        assert!(q.has_local_filter());
+        assert!(q.needs_local_scan());
+        // The row cannot answer it, so the row's own check does not decide it.
+        assert!(q.accepts_locally(8));
+
+        let blank = ReplayQuery {
+            sim_mods: " , ".into(),
+            ..query()
+        };
+        assert!(!blank.has_local_filter());
     }
 
     #[test]

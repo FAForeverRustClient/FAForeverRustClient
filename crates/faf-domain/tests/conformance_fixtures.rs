@@ -5369,6 +5369,18 @@ fn cases() -> Vec<Case> {
             ],
         ),
         case(
+            "a server error while connecting is shown until the lobby connects",
+            vec![
+                LobbyEvent::Connecting.into(),
+                LobbyEvent::ServerNotAnswering.into(),
+                LobbyEvent::Connecting.into(),
+                LobbyEvent::ServerNotAnswering.into(),
+                LobbyEvent::Connected.into(),
+                LobbyEvent::ServerNotAnswering.into(),
+                LobbyEvent::Disconnected.into(),
+            ],
+        ),
+        case(
             "a matchmaker game that ends releases the queue",
             vec![
                 LobbyEvent::Connected.into(),

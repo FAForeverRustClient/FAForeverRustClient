@@ -5,6 +5,7 @@ import {
   EMPTY_REPLAY_QUERY,
   isRecentBound,
   isoDaysAgo,
+  matchesSimMods,
   parseSlot,
   personalReplayQuery,
 } from "./replayQuery";
@@ -79,6 +80,23 @@ describe("advancedReplayFilterCount", () => {
       ...EMPTY_REPLAY_QUERY,
       featuredMods: ["coop"],
     })).toBe(0);
+  });
+});
+
+describe("matchesSimMods", () => {
+  const mods = ["Total Mayhem v1.3", "EcoManager"];
+
+  it("wants every mod the search names, in any case", () => {
+    expect(matchesSimMods("", mods)).toBe(true);
+    expect(matchesSimMods(" , ", [])).toBe(true);
+    expect(matchesSimMods("MAYHEM, eco", mods)).toBe(true);
+    expect(matchesSimMods("mayhem, blackops", mods)).toBe(false);
+    expect(matchesSimMods("mayhem", [])).toBe(false);
+  });
+
+  it("counts as a hidden filter of the online search", () => {
+    expect(advancedReplayFilterCount({ ...EMPTY_REPLAY_QUERY, simMods: "Mayhem" })).toBe(1);
+    expect(advancedReplayFilterCount({ ...EMPTY_REPLAY_QUERY, simMods: " " })).toBe(0);
   });
 });
 

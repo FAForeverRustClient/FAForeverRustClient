@@ -256,6 +256,7 @@ export function decodeOnlineReplayPreset(
     playerSlot: readNullableNumber(record, "playerSlot", EMPTY_REPLAY_QUERY.playerSlot ?? null),
     map: readString(record, "map", EMPTY_REPLAY_QUERY.map),
     mapAuthor: readString(record, "mapAuthor", EMPTY_REPLAY_QUERY.mapAuthor),
+    simMods: readString(record, "simMods", EMPTY_REPLAY_QUERY.simMods ?? ""),
     title: readString(record, "title", EMPTY_REPLAY_QUERY.title),
     replayId: readString(record, "replayId", EMPTY_REPLAY_QUERY.replayId),
     replayIds,
@@ -307,6 +308,7 @@ export function onlinePresetSignature(query: ReplayQuery, tags: readonly string[
     playerSlot: query.playerSlot ?? null,
     map: query.map.trim(),
     mapAuthor: query.mapAuthor.trim(),
+    simMods: (query.simMods ?? "").trim(),
     title: query.title.trim(),
     replayId: query.replayId.trim(),
     tags: activeTags,
@@ -498,6 +500,9 @@ export function summarizeOnlineReplayPreset(
   if (query.host.trim()) parts.push(`${t("replays.filters.host")}: ${query.host.trim()}`);
   if (query.mapAuthor.trim()) {
     parts.push(`${t("replays.filters.mapAuthor")}: ${query.mapAuthor.trim()}`);
+  }
+  if (query.simMods?.trim()) {
+    parts.push(`${t("replays.search.simMod")}: ${query.simMods.trim()}`);
   }
   if (tags.length > 0) parts.push(tags.map((tag) => `#${tag}`).join(", "));
   if (query.factions.length > 0) parts.push(query.factions.map(factionLabel).join(", "));

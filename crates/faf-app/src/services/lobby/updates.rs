@@ -43,7 +43,11 @@ pub(super) async fn handle_update<'a>(
         // server resends all of it on the replacement connection within
         // seconds, and emptying the Play tab in the meantime would turn a blip
         // nobody needed to see into a visible one.
-        LobbyUpdate::Reconnecting => out.emit(LobbyEvent::Connecting),
+        LobbyUpdate::Reconnecting { server_error } => out.emit(if server_error {
+            LobbyEvent::ServerNotAnswering
+        } else {
+            LobbyEvent::Connecting
+        }),
         LobbyUpdate::Games(games) => {
             let (preferences, player_name, friends) = out.with_state(|state| {
                 (

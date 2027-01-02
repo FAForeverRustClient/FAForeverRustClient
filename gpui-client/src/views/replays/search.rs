@@ -1,6 +1,6 @@
 use crate::checkbox::Checkbox;
 use crate::menu::AccessibleMenu;
-use faf_domain::protocol::replay_query::{login_matches, ReplaySortField};
+use faf_domain::protocol::replay_query::{login_matches, matches_sim_mods, ReplaySortField};
 use gpui_kit::component::menu::PopupMenuItem;
 use gpui_kit::component::slider::{SliderEvent, SliderState, SliderValue};
 use serde_json::{json, Value};
@@ -230,6 +230,7 @@ impl Form {
                 Field::ReviewMax,
                 Field::SlotsMin,
                 Field::SlotsMax,
+                Field::SimMod,
                 Field::Tags,
             ]),
             ReplaysSection::Local => fields.extend([
@@ -406,6 +407,7 @@ impl Form {
                 Field::Before => crate::datetime::date_field_text(&query.before),
                 Field::Host => query.host.clone(),
                 Field::MapAuthor => query.map_author.clone(),
+                Field::SimMod => query.sim_mods.clone(),
                 Field::DurationMin => number(query.min_duration_minutes),
                 Field::DurationMax => number(query.max_duration_minutes),
                 Field::PlayersMin => number(query.min_players),
@@ -501,6 +503,7 @@ impl Form {
             victory_conditions: self.victory.clone(),
             ranked_map_only: self.ranked_map_only,
             map_author: self.value(Field::MapAuthor, cx),
+            sim_mods: self.value(Field::SimMod, cx),
             min_players: self.bound(Field::PlayersMin, 1, 16, cx),
             max_players: self.bound(Field::PlayersMax, 1, 16, cx),
             map_min_size_km: self.bound(Field::SizeMin, 0, 40, cx),
@@ -549,7 +552,6 @@ impl Form {
         LocalFilters {
             query: self.query(&ReplayQuery::default(), cx),
             recorder: self.value(Field::Recorder, cx).to_lowercase(),
-            sim_mod: self.value(Field::SimMod, cx).to_lowercase(),
             note: self.value(Field::Note, cx).to_lowercase(),
             tags: self.tags(cx),
             mode: LOCAL_MODES[self.game_mode].0,
@@ -735,6 +737,7 @@ impl Form {
         const FACTION_WIDTH: f32 = 140.;
         const AUTHOR_WIDTH: f32 = 150.;
         const TAG_WIDTH: f32 = 160.;
+        const SIM_MOD_WIDTH: f32 = 170.;
         let text =
             |this: &Self, field, width, cx: &App| compact_field(width, this.input_field(field, cx));
         let date = self.date_pair(
@@ -764,22 +767,25 @@ impl Form {
                 Field::DurationMin.label(),
                 cx,
             ));
+            let sim_mod = compact_field(SIM_MOD_WIDTH, self.online_sim_mod(cx));
             let date_recent = related_filter(date, self.recent_filter(cx), cx);
             let mut match_fields = vec![game_type, victory, date_recent];
-            // Avoid leaving just one of these three on a second row.
+            // Avoid leaving just one of these on a second row.
             let match_width = TYPE_WIDTH
                 + VICTORY_WIDTH
                 + DATE_WIDTH
                 + TITLE_WIDTH
                 + HOST_WIDTH
                 + vault::SLIDER_WIDTH
+                + SIM_MOD_WIDTH
                 + 150.
-                + 6. * f32::from(tokens(cx).space(3))
+                + 7. * f32::from(tokens(cx).space(3))
                 + 2.;
             if available >= match_width {
-                match_fields.extend([title_host, duration]);
+                match_fields.extend([title_host, sim_mod, duration]);
             } else {
-                match_fields = filter_rows(vec![match_fields, vec![title_host, duration]], cx);
+                match_fields =
+                    filter_rows(vec![match_fields, vec![title_host, sim_mod, duration]], cx);
             }
             let count_slots = filter_pair(
                 2. * COUNT_WIDTH,
@@ -1021,6 +1027,34 @@ impl Form {
         )
     }
 
+    /// The simulation mod of the online search, with how far that search
+    /// reads: the API does not know a game's mods, only its replay file does.
+    fn online_sim_mod(&self, cx: &App) -> Div {
+        let colors = tokens(cx);
+        let active = !self.value(Field::SimMod, cx).is_empty();
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(3.))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(colors.space(1))
+                    .child(vault::label(Field::SimMod.label(), cx))
+                    .child(local_filter_hint(
+                        "replay-sim-mod-hint",
+                        "replays.filters.simModNote",
+                        active,
+                        cx,
+                    )),
+            )
+            .child(
+                self.control(Field::SimMod, cx)
+                    .aria_label(t(Field::SimMod.label())),
+            )
+    }
+
     /// Integer counts use the same two short inputs as map slot filters.
     /// No slider is subscribed here: typing an exact endpoint is lossless,
     /// including a blank (unbounded) lower or upper limit.
@@ -1064,7 +1098,12 @@ impl Form {
                         .gap(colors.space(1))
                         .child(vault::label(low.label(), cx))
                         .when(low == Field::PlayersMin, |row| {
-                            row.child(local_filter_hint(active, cx))
+                            row.child(local_filter_hint(
+                                "replay-player-count-hint",
+                                "replays.filters.localFilterNote",
+                                active,
+                                cx,
+                            ))
                         }),
                 )
                 .child(
@@ -1333,6 +1372,7 @@ impl Form {
         let hint = match field {
             Field::Player => Some("replays.search.playerTooltip"),
             Field::Title => Some("replays.search.titleTooltip"),
+            Field::SimMod => Some("replays.search.simModTooltip"),
             _ => None,
         };
         let labelled = labelled
@@ -1539,6 +1579,7 @@ impl Form {
                 date,
                 active(Field::Title),
                 active(Field::Host),
+                active(Field::SimMod),
                 hidden_duration_filter(
                     &self.value(Field::DurationMin, cx),
                     &self.value(Field::DurationMax, cx),
@@ -2058,7 +2099,6 @@ fn range_spec(low: Field) -> Option<(Field, f32, f32, f32, Unit)> {
 pub(super) struct LocalFilters {
     pub(super) query: ReplayQuery,
     recorder: String,
-    sim_mod: String,
     pub(super) note: String,
     pub(super) tags: Vec<String>,
     mode: &'static str,
@@ -2178,11 +2218,7 @@ impl LocalFilters {
                         || maps.display_name(&replay.map).to_lowercase().contains(&map))
                     && (self.recorder.is_empty()
                         || replay.recorder.to_lowercase().contains(&self.recorder))
-                    && (self.sim_mod.is_empty()
-                        || replay
-                            .sim_mods
-                            .iter()
-                            .any(|value| value.to_lowercase().contains(&self.sim_mod)))
+                    && matches_sim_mods(&query.sim_mods, &replay.sim_mods)
                     && (query.replay_id.is_empty()
                         || replay
                             .uid
@@ -2301,12 +2337,12 @@ fn matches_local_lineup(
 /// filter is set; here it is the tooltip of an info mark beside the field,
 /// lit while the filter holds a value, so the form does not grow a block of
 /// text few will read.
-fn local_filter_hint(active: bool, cx: &App) -> AnyElement {
+fn local_filter_hint(id: &'static str, key: &str, active: bool, cx: &App) -> AnyElement {
     let colors = tokens(cx);
-    let note = t("replays.filters.localFilterNote");
+    let note = t(key);
     let tip = note.clone();
     div()
-        .id("replay-player-count-hint")
+        .id(id)
         .role(Role::Image)
         .aria_label(note)
         .flex_none()
@@ -2505,6 +2541,13 @@ mod tests {
             filter.query.sort_descending = true;
             assert_eq!(filter.indices(&rows, &maps, &social), [0, 2, 1]);
         }
+        let mut modded = row("modded", Some(9));
+        modded.sim_mods = vec!["Total Mayhem".into(), "EcoManager".into()];
+        filter.query.sim_mods = "mayhem, ECO".into();
+        assert_eq!(filter.indices(&[modded.clone()], &maps, &social), [0]);
+        filter.query.sim_mods = "mayhem, blackops".into();
+        assert!(filter.indices(&[modded], &maps, &social).is_empty());
+        filter.query.sim_mods.clear();
         let note = |replay_id, path, text: &str| ReplayNote {
             replay_id,
             path,

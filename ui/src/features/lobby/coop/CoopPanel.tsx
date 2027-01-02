@@ -179,6 +179,7 @@ export function CoopPanel({
 
   const lobbyStatus = useAppStore((state) => state.state.lobby.status);
   const lobbyUnavailable = useAppStore((state) => state.state.lobby.unavailable);
+  const serverNotAnswering = useAppStore((state) => state.state.lobby.serverNotAnswering);
   const connected = lobbyStatus === "connected";
   // Every open co-op game, before the search and the filters: what tells "a
   // search hid them all" from "nobody is playing".
@@ -241,6 +242,13 @@ export function CoopPanel({
           {t("status.reconnect")}
         </Button>
       </EmptyState>
+    ) : emptyReason === "connecting" && serverNotAnswering ? (
+      <EmptyState
+        icon="refresh"
+        title={t("lobby.browser.notAnswering")}
+        hint={t("lobby.browser.notAnsweringHint")}
+        className="coop-games-empty"
+      />
     ) : emptyReason === "connecting" ? (
       <EmptyState icon="refresh" title={t("lobby.browser.connecting")} className="coop-games-empty" />
     ) : emptyReason === "filtered" ? (

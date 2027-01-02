@@ -6,6 +6,7 @@
 //! test double for [`ProcessPort`] so the launcher actually runs, and the
 //! updater port is swapped for one that reports whatever the test needs.
 
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -14,12 +15,15 @@ use async_trait::async_trait;
 use faf_app::infra::{fake_ports, FakeAuth, FakeLobby};
 use faf_app::ports::{
     ConnectivitySession, GameLaunchParams, GamePreparation, GameUpdaterPort, IceParams, IcePort,
-    InstallPresence, LobbyUpdate, PreparationPhase, PreparationStep, ProcessPort, UpdateProgress,
+    InstallPresence, LobbyUpdate, ModPrepFailure, ModSearchPage, ModsPort, PreparationPhase,
+    PreparationStep, ProcessPort, UpdateProgress,
 };
 use faf_app::{App, Ports};
+use faf_domain::protocol::vault_query::ModVaultQuery;
 use faf_domain::state::{
-    AuthCommand, GameLaunch, HostGameConfig, IceAdapter, JoinState, LobbyCommand, LobbyEvent,
-    MatchmakingState, NotificationEvent, NotificationKind, Player,
+    AuthCommand, GameLaunch, HostGameConfig, IceAdapter, InstalledMod, JoinState, LobbyCommand,
+    LobbyEvent, MatchmakingState, ModDownloadSize, ModDownloadTarget, ModListStatus, ModType,
+    ModsCommand, NotificationEvent, NotificationKind, Player, VaultMod,
 };
 use faf_domain::AppEvent;
 use tokio::sync::{broadcast, mpsc, Notify};
@@ -895,4 +899,149 @@ async fn a_map_that_cannot_be_downloaded_stops_the_host_request() {
         lobby.hosted_configs().is_empty(),
         "no lobby should exist for a map that could not be fetched"
     );
+}
+
+/// A mods folder that starts empty and gains what a join installs into it.
+#[derive(Default)]
+struct ModsFolder {
+    installed: Mutex<Vec<InstalledMod>>,
+    /// Ends the preparation with this after the mods were installed.
+    failure: Option<ModPrepFailure>,
+}
+
+#[async_trait]
+impl ModsPort for ModsFolder {
+    async fn list_vault(&self) -> Result<Vec<VaultMod>, String> {
+        Ok(Vec::new())
+    }
+    async fn search_vault(&self, _query: ModVaultQuery) -> Result<ModSearchPage, String> {
+        Err("not used".into())
+    }
+    async fn list_installed(&self) -> Result<Vec<InstalledMod>, String> {
+        Ok(self.installed.lock().unwrap().clone())
+    }
+    async fn download_sizes(&self, _targets: Vec<ModDownloadTarget>) -> Vec<ModDownloadSize> {
+        Vec::new()
+    }
+    async fn install_mod(&self, _uid: String, _url: String) -> Result<Vec<InstalledMod>, String> {
+        Err("not used".into())
+    }
+    async fn update_mod(
+        &self,
+        _uid: String,
+        _folder_name: String,
+        _url: String,
+    ) -> Result<Vec<InstalledMod>, String> {
+        Err("not used".into())
+    }
+    async fn uninstall_mod(&self, _folder_name: String) -> Result<Vec<InstalledMod>, String> {
+        Err("not used".into())
+    }
+    async fn toggle_mod(&self, _uid: String, _enabled: bool) -> Result<Vec<InstalledMod>, String> {
+        Err("not used".into())
+    }
+    async fn set_active_mods(&self, _uids: Vec<String>) -> Result<Vec<InstalledMod>, String> {
+        Err("not used".into())
+    }
+    async fn ensure_game_mods(
+        &self,
+        mods: &BTreeMap<String, String>,
+        _replace_conflicts: bool,
+    ) -> Result<(), ModPrepFailure> {
+        *self.installed.lock().unwrap() = mods
+            .iter()
+            .map(|(uid, name)| InstalledMod {
+                folder_name: name.clone(),
+                uid: uid.clone(),
+                display_name: name.clone(),
+                version: "1".into(),
+                author: String::new(),
+                description: String::new(),
+                mod_type: ModType::Sim,
+                enabled: true,
+            })
+            .collect();
+        self.failure.clone().map_or(Ok(()), Err)
+    }
+}
+
+/// Join a lobby with one simulation mod, and wait for the state to list it.
+async fn a_join_reports_its_mod(failure: Option<ModPrepFailure>) {
+    let lobby = FakeLobby::default();
+    let app = support::start(Ports {
+        lobby: Arc::new(lobby.clone()),
+        process: Arc::new(LaunchableProcess {
+            install_dir: Some(PathBuf::from("C:/fake-fa-install")),
+            ..Default::default()
+        }),
+        mods: Arc::new(ModsFolder {
+            failure,
+            ..Default::default()
+        }),
+        ..fake_ports()
+    });
+    app.dispatch_and_wait(ModsCommand::LoadInstalled.into())
+        .await
+        .unwrap();
+    assert_eq!(app.snapshot().mods.installed_status, ModListStatus::Ready);
+    assert!(app.snapshot().mods.installed.is_empty());
+
+    app.dispatch(LobbyCommand::Connect.into()).await.unwrap();
+    support::until(&app, "the first list of games", |state| {
+        state.lobby.games.iter().any(|game| game.id == 1)
+    })
+    .await;
+    let mut games = app.snapshot().lobby.games.clone();
+    for game in &mut games {
+        game.sim_mods = BTreeMap::from([("drunken-1".into(), "DrunkenPhantomFixes".into())]);
+    }
+    assert!(lobby.push_update(LobbyUpdate::Games(games)));
+    support::until(&app, "the games with their mods", |state| {
+        state
+            .lobby
+            .games
+            .iter()
+            .all(|game| !game.sim_mods.is_empty())
+    })
+    .await;
+
+    app.dispatch(
+        LobbyCommand::Join {
+            id: 1,
+            password: None,
+            replace_mods: false,
+        }
+        .into(),
+    )
+    .await
+    .unwrap();
+    support::until(
+        &app,
+        "the joined game's mod in the installed list",
+        |state| {
+            state.mods.installed_status == ModListStatus::Ready
+                && state
+                    .mods
+                    .installed
+                    .iter()
+                    .any(|entry| entry.uid == "drunken-1")
+        },
+    )
+    .await;
+}
+
+/// Joining the same lobby again asked to download its mods again: the join had
+/// installed them, and the state still listed the folder from before it
+/// (issue 1017).
+#[tokio::test]
+async fn a_join_that_installed_a_mod_updates_the_installed_list() {
+    a_join_reports_its_mod(None).await;
+}
+
+#[tokio::test]
+async fn a_failed_join_still_reports_the_mods_it_installed() {
+    a_join_reports_its_mod(Some(ModPrepFailure::Failed(
+        "the second download failed".into(),
+    )))
+    .await;
 }

@@ -28,6 +28,7 @@ function state(overrides: Partial<LobbyState> = {}): LobbyState {
     avatarSelectionError: "",
     hostPrefill: null,
     unavailable: null,
+    serverNotAnswering: false,
     ...overrides,
   };
 }
