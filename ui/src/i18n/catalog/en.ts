@@ -4559,6 +4559,7 @@ export const en = {
   "designSystem.searchPanel.more": "More filters",
   "designSystem.searchPanel.moreCount": "More filters ({count})",
   "designSystem.searchPanel.active": "Active filters",
+  "designSystem.searchPanel.scope": "What to show",
   "designSystem.searchPanel.removeFilter": "Remove filter {filter}",
   "designSystem.featured.badge": "Featured",
   "designSystem.featured.title": "Featured selection from the FAF team",

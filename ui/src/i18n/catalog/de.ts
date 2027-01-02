@@ -4089,6 +4089,7 @@ export const de: Partial<Record<MessageKey, Message>> = {
   "designSystem.searchPanel.more": "Mehr Filter",
   "designSystem.searchPanel.moreCount": "Mehr Filter ({count})",
   "designSystem.searchPanel.active": "Aktive Filter",
+  "designSystem.searchPanel.scope": "Was angezeigt wird",
   "designSystem.searchPanel.removeFilter": "Filter entfernen: {filter}",
   "designSystem.featured.badge": "Empfohlen",
   "designSystem.featured.title": "Auswahl des FAF-Teams",

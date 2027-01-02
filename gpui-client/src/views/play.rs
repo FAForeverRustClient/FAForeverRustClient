@@ -842,7 +842,7 @@ fn quick_filters_button(id: &'static str, expanded: bool, active: usize) -> Butt
         "chevronRight"
     };
     crate::controls::button(id)
-        .h(crate::views::maps::vault::CONTROL_HEIGHT)
+        .h(crate::views::maps::vault::FIELD_HEIGHT)
         .icon(crate::theme::icon(chevron).size(px(14.)))
         .label(label)
         .aria_expanded(expanded)

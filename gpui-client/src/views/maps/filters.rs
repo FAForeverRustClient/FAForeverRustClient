@@ -1047,26 +1047,28 @@ impl MapsView {
                 search_bar::side_field(&form.author, "maps.view.author", cx),
             );
         if online {
-            bar = bar.tool(
-                vault::submit("maps-submit")
-                    .on_click(cx.listener(|view, _, window, cx| view.submit_search(window, cx))),
-            );
+            let submit = vault::submit("maps-submit")
+                .on_click(cx.listener(|view, _, window, cx| view.submit_search(window, cx)));
             let current = crate::views::saved_searches::any(&self.core, FILTER_KEYS[0], cx)
                 .then(|| self.current_search(cx));
-            bar = bar.tool(
-                crate::views::saved_searches::trigger(
-                    "maps-saved-searches",
-                    &self.core,
-                    FILTER_KEYS[0],
-                    current.as_deref(),
-                    cx,
+            bar = bar
+                .action(
+                    crate::views::saved_searches::trigger(
+                        "maps-saved-searches",
+                        &self.core,
+                        FILTER_KEYS[0],
+                        current.as_deref(),
+                        cx,
+                    )
+                    .h(vault::FIELD_HEIGHT)
+                    .on_click(
+                        cx.listener(|view, _, window, cx| view.open_saved_searches(window, cx)),
+                    ),
                 )
-                .h(vault::FIELD_HEIGHT)
-                .on_click(cx.listener(|view, _, window, cx| view.open_saved_searches(window, cx))),
-            );
+                .action(submit);
         }
         let chips = self.chips(cx);
-        bar = bar.tool(
+        bar = bar.more(
             search_bar::more_button("maps-more-filters", self.advanced, chips.len(), cx).on_click(
                 cx.listener(|view, _, _, cx| {
                     view.advanced = !view.advanced;
@@ -1075,7 +1077,7 @@ impl MapsView {
             ),
         );
         bar = bar
-            .scopes(self.preset_buttons(cx))
+            .scopes(self.preset_switch(cx))
             .filter(search_bar::quick_select(
                 "maps-ranking-scope",
                 "maps.view.ranking",
@@ -1111,7 +1113,7 @@ impl MapsView {
             || !form.installation.is_any()
             || self.filters[index].query != MapVaultQuery::default()
             || !self.filters[index].install_filter.is_any();
-        bar.end(
+        bar.clear(
             search_bar::clear_button("maps-clear", "maps.view.clear", clearable)
                 .on_click(cx.listener(|view, _, window, cx| view.reset_search(window, cx))),
         )
@@ -1124,53 +1126,31 @@ impl MapsView {
         .render(window, cx)
     }
 
-    fn preset_buttons(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        let online = self.online();
+    fn preset_switch(&self, cx: &mut Context<Self>) -> AnyElement {
         let current = self.filters[self.section_index()].preset.scope();
-        let favorites = self.favorites.len() as i64;
-        let presets: &[Preset] = if online {
+        let presets: &[Preset] = if self.online() {
             &VAULT_PRESETS
         } else {
             &INSTALLED_PRESETS
         };
-        presets
+        let options = presets
             .iter()
             .filter(|preset| {
                 preset.scope() == **preset && (**preset != Preset::Mine || self.player_id.is_some())
             })
-            .map(|&preset| {
-                let title = match preset {
-                    Preset::Favorites if online => Some(t_args(
-                        "maps.view.preset.favoritesTitle",
-                        &[("count", &favorites.to_string())],
-                    )),
-                    Preset::Favorites => {
-                        Some(crate::i18n::t_count("maps.view.showFavorites", favorites))
-                    }
-                    Preset::Mine => Some(t("maps.view.preset.mineTitle")),
-                    _ => None,
-                };
-                let button = vault::preset(
-                    SharedString::from(format!("maps-preset-{}", preset.value())),
-                    preset.label(),
-                    current == preset,
-                );
-                let button = match preset {
-                    Preset::Favorites => button.icon(crate::theme::star(true).size(px(14.))),
-                    Preset::Mine => button.icon(crate::theme::icon("user").size(px(14.))),
-                    _ => button,
-                };
-                let button = match title {
-                    Some(title) => button.tooltip(title),
-                    None => button,
-                };
-                button
-                    .on_click(cx.listener(move |view, _, window, cx| {
-                        view.choose_preset(preset, window, cx)
-                    }))
-                    .into_any_element()
-            })
-            .collect()
+            .map(|preset| (*preset, t(preset.label())))
+            .collect();
+        let owner = cx.weak_entity();
+        search_bar::switch(
+            "maps-presets",
+            "designSystem.searchPanel.scope",
+            options,
+            current,
+            move |preset, window, cx| {
+                let _ = owner.update(cx, |view, cx| view.choose_preset(preset, window, cx));
+            },
+            cx,
+        )
     }
 
     /// The filters set in the panel, as many as its button counts.

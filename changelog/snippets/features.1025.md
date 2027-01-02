@@ -1,6 +1,6 @@
 - Play, Maps, Mods, Replays and the leaderboards share one search bar: a wide search field first, the most used filters in sight below it, the rest behind More filters.
 - Filters that are set stand out. Those inside the closed filter panel show as chips you can remove with one click.
-- Clear stays in one place, so searching no longer moves the buttons around it. Play, Co-op and live replays have it too.
+- Clear is always in the top right corner and Search in the bottom right, next to the saved searches, so searching no longer moves the buttons around it. Play, Co-op and live replays have it too.
 - Additional replay filters are grouped by what they describe, the most used ones first, and each group shows how many are set.
 - Ranges such as player count, rating and review score are all set with the same sliders, which keep their size and value in small windows.
 - In small windows the filters line up in even columns instead of breaking wherever they run out of room.

@@ -441,7 +441,33 @@ pub fn segmented_control<T: PartialEq + Copy + 'static>(
     colors: &Tokens,
 ) -> impl IntoElement {
     segments(
-        group_id, accessible, options, selected, on_select, colors, false,
+        group_id,
+        accessible,
+        options,
+        selected,
+        on_select,
+        colors,
+        Strip::Plain,
+    )
+}
+
+/// The same strip as tall as the text fields of a search bar.
+pub fn field_segmented_control<T: PartialEq + Copy + 'static>(
+    group_id: &'static str,
+    accessible: String,
+    options: Vec<(T, String)>,
+    selected: T,
+    on_select: impl Fn(T, &mut Window, &mut App) + 'static,
+    colors: &Tokens,
+) -> impl IntoElement {
+    segments(
+        group_id,
+        accessible,
+        options,
+        selected,
+        on_select,
+        colors,
+        Strip::Field,
     )
 }
 
@@ -456,8 +482,21 @@ pub fn filling_segmented_control<T: PartialEq + Copy + 'static>(
     colors: &Tokens,
 ) -> impl IntoElement {
     segments(
-        group_id, accessible, options, selected, on_select, colors, true,
+        group_id,
+        accessible,
+        options,
+        selected,
+        on_select,
+        colors,
+        Strip::Filling,
     )
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Strip {
+    Plain,
+    Filling,
+    Field,
 }
 
 fn segments<T: PartialEq + Copy + 'static>(
@@ -467,8 +506,10 @@ fn segments<T: PartialEq + Copy + 'static>(
     selected: T,
     on_select: impl Fn(T, &mut Window, &mut App) + 'static,
     colors: &Tokens,
-    filling: bool,
+    strip: Strip,
 ) -> impl IntoElement {
+    let filling = strip == Strip::Filling;
+    let height = if strip == Strip::Field { 28. } else { 30. };
     let on_select = Rc::new(on_select);
     div()
         .id(group_id)
@@ -495,7 +536,7 @@ fn segments<T: PartialEq + Copy + 'static>(
                     Toggled::False
                 })
                 .tab_index(0)
-                .min_h(px(30.))
+                .min_h(px(height))
                 .px(px(if filling { 7. } else { 11. }))
                 .flex()
                 .items_center()

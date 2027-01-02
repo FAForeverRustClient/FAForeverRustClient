@@ -156,11 +156,7 @@ impl ModsView {
                 170.,
                 search_bar::side_field(&self.fields.creator, "mods.view.creator", cx),
             )
-            .tool(
-                vault::submit("mods-search")
-                    .on_click(cx.listener(|this, _, _, cx| this.submit_search(cx))),
-            )
-            .tool(
+            .action(
                 crate::views::saved_searches::trigger(
                     "saved-mod-searches",
                     &self.core,
@@ -171,43 +167,35 @@ impl ModsView {
                 .h(vault::FIELD_HEIGHT)
                 .on_click(cx.listener(|this, _, window, cx| this.open_saved_searches(window, cx))),
             )
-            .tool(
+            .action(
+                vault::submit("mods-search")
+                    .on_click(cx.listener(|this, _, _, cx| this.submit_search(cx))),
+            )
+            .more(
                 search_bar::more_button("mods-advanced-toggle", self.advanced, chips.len(), cx)
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.advanced = !this.advanced;
                         cx.notify();
                     })),
             )
-            .scopes(
-                Category::buttons()
-                    .enumerate()
-                    .filter(|(_, (category, _))| {
-                        *category != Category::Mine || self.player.is_some()
-                    })
-                    .map(|(index, (category, key))| {
-                        let button = vault::preset(
-                            ("mods-category", index),
-                            key,
-                            category == self.category.scope(),
-                        );
-                        let button = match category {
-                            Category::Favorites => button
-                                .icon(crate::theme::star(true).size(px(14.)))
-                                .tooltip(crate::i18n::label("mods.view.preset.favoritesTitle")),
-                            Category::Mine => button
-                                .icon(crate::theme::icon("user").size(px(14.)))
-                                .tooltip(crate::i18n::label("mods.view.preset.mineTitle")),
-                            _ => button,
-                        };
-                        button
-                            .on_click(
-                                cx.listener(move |this, _, _, cx| {
-                                    this.choose_category(category, cx)
-                                }),
-                            )
-                            .into_any_element()
-                    }),
-            )
+            .scopes({
+                let owner = cx.weak_entity();
+                search_bar::switch(
+                    "mods-categories",
+                    "designSystem.searchPanel.scope",
+                    Category::buttons()
+                        .filter(|(category, _)| {
+                            *category != Category::Mine || self.player.is_some()
+                        })
+                        .map(|(category, key)| (category, t(key)))
+                        .collect(),
+                    self.category.scope(),
+                    move |category, _, cx| {
+                        let _ = owner.update(cx, |this, cx| this.choose_category(category, cx));
+                    },
+                    cx,
+                )
+            })
             .filter(quick(
                 "mods-filter-ranked",
                 "mods.view.ranking",
@@ -245,7 +233,7 @@ impl ModsView {
                 },
             ));
         }
-        bar.end(
+        bar.clear(
             search_bar::clear_button("mods-clear", "mods.view.clear", clearable)
                 .on_click(cx.listener(|this, _, window, cx| this.reset_vault(window, cx, true))),
         )
@@ -411,7 +399,7 @@ impl ModsView {
                 170.,
                 search_bar::side_field(&self.library_creator, "mods.view.creator", cx),
             )
-            .tool(
+            .more(
                 search_bar::more_button(
                     "installed-mods-advanced-toggle",
                     self.advanced,
@@ -423,28 +411,27 @@ impl ModsView {
                     cx.notify();
                 })),
             )
-            .scopes(
-                LIBRARY_CATEGORIES
-                    .into_iter()
-                    .enumerate()
-                    .map(|(index, (category, key))| {
-                        vault::preset(
-                            ("installed-mod-category", index),
-                            key,
-                            category == filters.category,
-                        )
-                        .when(category == LibraryCategory::Favorites, |button| {
-                            button.icon(crate::theme::star(true).size(px(14.)))
-                        })
-                        .on_click(cx.listener(move |this, _, _, cx| {
+            .scopes({
+                let owner = cx.weak_entity();
+                search_bar::switch(
+                    "installed-mod-categories",
+                    "designSystem.searchPanel.scope",
+                    LIBRARY_CATEGORIES
+                        .into_iter()
+                        .map(|(category, key)| (category, t(key)))
+                        .collect(),
+                    filters.category,
+                    move |category, _, cx| {
+                        let _ = owner.update(cx, |this, cx| {
                             this.library_filters.category = category;
                             this.refresh_rows(cx);
                             this.installed_scroll.scroll_to_item(0, ScrollStrategy::Top);
                             cx.notify();
-                        }))
-                        .into_any_element()
-                    }),
-            )
+                        });
+                    },
+                    cx,
+                )
+            })
             .filter(quick(
                 "installed-mod-filter-ranked",
                 "mods.view.ranking",
@@ -481,7 +468,7 @@ impl ModsView {
                     cx.notify();
                 },
             ))
-            .end(
+            .clear(
                 search_bar::clear_button("installed-mod-clear", "mods.view.clear", clearable)
                     .on_click(
                         cx.listener(|this, _, window, cx| this.reset_library(window, cx, true)),

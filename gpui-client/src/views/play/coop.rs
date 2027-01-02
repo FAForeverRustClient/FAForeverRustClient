@@ -441,7 +441,7 @@ impl CoopView {
     ) -> impl IntoElement {
         let current_sort = self.preferences.sort;
         let sort_menu = crate::controls::button("coop-game-sort")
-            .h(vault::CONTROL_HEIGHT)
+            .h(vault::FIELD_HEIGHT)
             .label(t(SORTS
                 .iter()
                 .find(|(sort, _)| *sort == current_sort)
@@ -563,7 +563,7 @@ impl CoopView {
                 search_bar::main_field(&self.search, "lobby.toolbar.searchAria", cx)
                     .flex_basis(px(170.)),
             )
-            .tool(
+            .more(
                 crate::controls::button("coop-manage-filters")
                     .h(px(34.))
                     .px(px(12.))
@@ -590,7 +590,7 @@ impl CoopView {
         } else {
             bar = checks.into_iter().fold(bar, SearchBar::filter);
         }
-        bar.end(
+        bar.clear(
             search_bar::clear_button("coop-filters-clear", "maps.view.clear", clearable)
                 .on_click(cx.listener(|this, _, window, cx| this.clear_filters(window, cx))),
         )
@@ -601,7 +601,7 @@ impl CoopView {
                 .role(Role::Group)
                 .aria_label(crate::i18n::label("lobby.toolbar.viewAria"))
                 .flex()
-                .h(vault::CONTROL_HEIGHT)
+                .h(vault::FIELD_HEIGHT)
                 .overflow_hidden()
                 .bg(colors.surface)
                 .border_1()
@@ -653,7 +653,7 @@ impl CoopView {
         .end(
             crate::controls::button("coop-refresh-catalog")
                 .w(px(34.))
-                .h(vault::CONTROL_HEIGHT)
+                .h(vault::FIELD_HEIGHT)
                 .icon(icon("refresh").size(px(15.)))
                 .accessibility_label(crate::i18n::label("lobby.coop.refresh"))
                 .tooltip(crate::i18n::label("lobby.coop.refresh"))

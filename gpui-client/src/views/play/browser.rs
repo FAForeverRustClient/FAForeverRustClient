@@ -211,7 +211,7 @@ impl PlayView {
     fn toolbar(&self, compact: bool, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
         let current_sort = self.preferences.sort;
         let sort_menu = crate::controls::button("game-sort")
-            .h(vault::CONTROL_HEIGHT)
+            .h(vault::FIELD_HEIGHT)
             .label(t(SORTS
                 .iter()
                 .find(|(sort, _)| *sort == current_sort)
@@ -335,7 +335,7 @@ impl PlayView {
                 search_bar::main_field(&self.search, "lobby.toolbar.searchAria", cx)
                     .flex_basis(px(170.)),
             )
-            .tool(
+            .more(
                 crate::controls::button("manage-game-filters")
                     .h(px(34.))
                     .px(px(12.))
@@ -358,7 +358,7 @@ impl PlayView {
         } else {
             bar = checks.into_iter().fold(bar, SearchBar::filter);
         }
-        bar.end(
+        bar.clear(
             search_bar::clear_button("game-filters-clear", "maps.view.clear", clearable)
                 .on_click(cx.listener(|this, _, window, cx| this.clear_filters(window, cx))),
         )
@@ -369,7 +369,7 @@ impl PlayView {
                 .role(Role::Group)
                 .aria_label(crate::i18n::label("lobby.toolbar.viewAria"))
                 .flex()
-                .h(vault::CONTROL_HEIGHT)
+                .h(vault::FIELD_HEIGHT)
                 .overflow_hidden()
                 .bg(colors.surface)
                 .border_1()
@@ -423,7 +423,7 @@ impl PlayView {
         .end(
             crate::controls::button("game-details-toggle")
                 .w(px(34.))
-                .h(vault::CONTROL_HEIGHT)
+                .h(vault::FIELD_HEIGHT)
                 .icon(
                     crate::theme::icon("panelRight")
                         .size(px(15.))

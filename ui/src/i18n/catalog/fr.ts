@@ -811,6 +811,7 @@ export const fr: Partial<Record<MessageKey, Message>> = {
   "designSystem.searchPanel.more": "Plus de filtres",
   "designSystem.searchPanel.moreCount": "Plus de filtres ({count})",
   "designSystem.searchPanel.active": "Filtres actifs",
+  "designSystem.searchPanel.scope": "Contenu à afficher",
   "designSystem.searchPanel.removeFilter": "Retirer le filtre : {filter}",
   "designSystem.featured.badge": "En vedette",
   "designSystem.featured.title": "Sélection de l'équipe FAF",

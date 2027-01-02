@@ -464,28 +464,20 @@ impl LeaderboardView {
             || !ratings.active_only
             || !ratings.player.read(cx).value().is_empty()
             || !self.state.rating_query.player.is_empty();
-        let activity = div()
-            .id("leaderboard-activity")
-            .role(Role::Group)
-            .aria_label(crate::i18n::label("leaderboard.ratings.whichPlayers"))
-            .flex()
-            .flex_wrap()
-            .gap(px(2.))
-            .children(
-                [
-                    (true, "leaderboard.ratings.activeThisMonth"),
-                    (false, "leaderboard.ratings.allPlayers"),
-                ]
-                .map(|(only, key)| {
-                    vault::preset(
-                        ("leaderboard-activity", usize::from(only)),
-                        key,
-                        ratings.active_only == only,
-                    )
-                    .on_click(cx.listener(move |this, _, _, cx| this.change_activity(only, cx)))
-                }),
-            )
-            .into_any_element();
+        let owner = cx.weak_entity();
+        let activity = search_bar::switch(
+            "leaderboard-activity",
+            "leaderboard.ratings.whichPlayers",
+            vec![
+                (true, t("leaderboard.ratings.activeThisMonth")),
+                (false, t("leaderboard.ratings.allPlayers")),
+            ],
+            ratings.active_only,
+            move |only, _, cx| {
+                let _ = owner.update(cx, |this, cx| this.change_activity(only, cx));
+            },
+            cx,
+        );
         let date = |id: &'static str, state, key| {
             (
                 1,
@@ -527,12 +519,12 @@ impl LeaderboardView {
                 },
                 cx,
             ))
-            .tool(
+            .action(
                 vault::submit("leaderboard-search")
                     .disabled(loading)
                     .on_click(cx.listener(|this, _, _, cx| this.submit_search(cx))),
             )
-            .tool(
+            .more(
                 search_bar::more_button(
                     "leaderboard-more-filters",
                     ratings.filters_open,
@@ -544,7 +536,7 @@ impl LeaderboardView {
                     cx.notify();
                 })),
             )
-            .scopes([activity])
+            .scopes(activity)
             .filter(
                 search_bar::quick_toggle(
                     "leaderboard-former-names",
@@ -559,7 +551,7 @@ impl LeaderboardView {
                     this.toggle_former_names(*value, window, cx)
                 })),
             )
-            .end(
+            .clear(
                 search_bar::clear_button(
                     "leaderboard-clear",
                     "leaderboard.ratings.clear",

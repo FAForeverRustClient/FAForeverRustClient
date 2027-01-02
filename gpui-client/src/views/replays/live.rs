@@ -514,7 +514,7 @@ impl ReplaysView {
                 "replays.live.searchAria",
                 cx,
             ))
-            .tool(
+            .more(
                 search_bar::more_button("replays-live-filters", self.live.open, chips.len(), cx)
                     .on_click(cx.listener(|view, _, _, cx| {
                         view.live.open = !view.live.open;
@@ -538,7 +538,7 @@ impl ReplaysView {
                 })),
             );
         }
-        bar = bar.end(
+        bar = bar.clear(
             search_bar::clear_button("replays-live-clear", "replays.live.clear", clearable)
                 .on_click(cx.listener(|view, _, window, cx| {
                     view.live.clear(window, cx);

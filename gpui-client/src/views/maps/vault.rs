@@ -366,25 +366,6 @@ pub(in crate::views) fn label(key: &str, cx: &App) -> Div {
         .child(t(key))
 }
 
-/// Keep the primary emphasis for the submit button.
-pub(in crate::views) fn preset(
-    id: impl Into<ElementId>,
-    key: &'static str,
-    selected: bool,
-) -> Button {
-    use gpui_kit::component::Selectable;
-    button(id, key)
-        .h(px(28.))
-        .px(px(10.))
-        .rounded(px(5.))
-        .selected(selected)
-        .toggled(selected)
-        .when(!selected, |button| button.ghost())
-        .when(selected, |button| {
-            button.raised().font_weight(FontWeight::SEMIBOLD)
-        })
-}
-
 /// A line of state over the results, as the web `StatusNotice`: a failure is
 /// a faintly washed panel with the alert icon and its action at the end; a
 /// plain note is quiet text.

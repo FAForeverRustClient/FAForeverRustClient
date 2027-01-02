@@ -845,6 +845,7 @@ export const ru: Partial<Record<MessageKey, Message>> = {
   "designSystem.searchPanel.more": "Фильтры",
   "designSystem.searchPanel.moreCount": "Фильтры ({count})",
   "designSystem.searchPanel.active": "Активные фильтры",
+  "designSystem.searchPanel.scope": "Что показывать",
   "designSystem.searchPanel.removeFilter": "Убрать фильтр: {filter}",
   "designSystem.featured.badge": "Рекомендуем",
   "designSystem.featured.title": "Подборка команды FAF",

@@ -165,6 +165,13 @@ pub(super) fn status_filter_label(status: LocalReplayStatus) -> &'static str {
     }
 }
 
+#[derive(Clone, Copy, PartialEq)]
+enum Whose {
+    Everyone,
+    Own,
+    Friend,
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) enum AdvancedTab {
     #[default]
@@ -590,10 +597,7 @@ impl Form {
         } else {
             (self.mode_select(cx), None)
         };
-        let mut scopes = self.presets(core, online, cx);
-        if online {
-            scopes.push(super::friend::trigger(cx));
-        }
+        let scopes = self.presets(core, online, cx);
         let panel = if self.advanced {
             let counts = |tab| chips.iter().filter(|(of, _)| *of == tab).count();
             self.advanced_panel(core, online, game_type, counts, window, cx)
@@ -613,24 +617,7 @@ impl Form {
             )
             .side(130., self.control(Field::Map, cx))
             .side(105., self.control(Field::Id, cx))
-            .tool(
-                vault::submit_text(
-                    if online {
-                        "replays-submit"
-                    } else {
-                        "replays-local-submit"
-                    },
-                    crate::i18n::label("replays.search.submit"),
-                )
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    if online {
-                        this.run_search(cx);
-                    } else {
-                        this.apply_local_search(cx);
-                    }
-                })),
-            )
-            .tool(
+            .action(
                 crate::views::saved_searches::trigger(
                     "replays-saved-searches",
                     core,
@@ -649,7 +636,24 @@ impl Form {
                     }
                 })),
             )
-            .tool(
+            .action(
+                vault::submit_text(
+                    if online {
+                        "replays-submit"
+                    } else {
+                        "replays-local-submit"
+                    },
+                    crate::i18n::label("replays.search.submit"),
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    if online {
+                        this.run_search(cx);
+                    } else {
+                        this.apply_local_search(cx);
+                    }
+                })),
+            )
+            .more(
                 search_bar::more_button("replays-advanced", self.advanced, chips.len(), cx)
                     .on_click(cx.listener(move |this, _, _, cx| {
                         let form = this.form_mut(online);
@@ -661,7 +665,7 @@ impl Form {
             .filter(mode)
             .filter(self.short_filter(online, cx))
             .filter(self.only_filter(online, cx))
-            .end(
+            .clear(
                 search_bar::clear_button("replays-clear", "replays.search.clear", clearable)
                     .on_click(
                         cx.listener(move |this, _, window, cx| this.clear_form(online, window, cx)),
@@ -730,25 +734,25 @@ impl Form {
                 (1, self.text_field(Field::Recorder, cx)),
             ],
         };
+        let owner = cx.weak_entity();
         let tabs = search_bar::switch(
-            all.iter().enumerate().map(|(index, &tab)| {
-                let count = counts(tab);
-                let title = if count > 0 {
-                    format!("{} ({count})", t(tab.key()))
-                } else {
-                    t(tab.key())
-                };
-                vault::preset(("replays-advanced-tab", index), tab.key(), selected == tab)
-                    .label(title)
-                    .on_click(cx.listener(move |view, _, _, cx| {
-                        view.select_advanced_tab(online, tab, cx);
-                    }))
-            }),
+            "replays-advanced-tabs",
+            "replays.search.moreFilters",
+            all.iter()
+                .map(|&tab| {
+                    let title = match counts(tab) {
+                        0 => t(tab.key()),
+                        count => format!("{} ({count})", t(tab.key())),
+                    };
+                    (tab, title)
+                })
+                .collect(),
+            selected,
+            move |tab, _, cx| {
+                let _ = owner.update(cx, |view, cx| view.select_advanced_tab(online, tab, cx));
+            },
             cx,
-        )
-        .id("replays-advanced-tabs")
-        .role(Role::Group)
-        .aria_label(t("replays.search.moreFilters"));
+        );
         vec![div()
             .flex()
             .flex_col()
@@ -1545,12 +1549,14 @@ impl Form {
         chips
     }
 
+    /// Whose replays: everyone's, the player's own or those of a friend, who
+    /// is then picked from a list.
     fn presets(
         &self,
         core: &Entity<Core>,
         online: bool,
         cx: &mut Context<ReplaysView>,
-    ) -> Vec<AnyElement> {
+    ) -> AnyElement {
         let player = core
             .read(cx)
             .read(|state| state.auth.player.as_ref().map(|player| player.name.clone()));
@@ -1558,55 +1564,28 @@ impl Form {
             && player
                 .as_ref()
                 .is_some_and(|name| self.player(cx).eq_ignore_ascii_case(name));
-        [
-            "replays.search.preset.newest",
-            "replays.search.preset.myReplays",
-        ]
-        .into_iter()
-        .enumerate()
-        .map(|(index, key)| {
-            let mine = index == 1;
-            let player = player.clone();
-            vault::preset(("replays-preset", index), key, own == mine)
-                .disabled(mine && player.is_none())
-                .on_click(cx.listener(move |view, _, window, cx| {
-                    if online {
-                        if !view.ensure_valid_online_search(cx) {
-                            return;
-                        }
-                        let mut query = view.online_draft(cx);
-                        query.player = if mine {
-                            player.clone().unwrap_or_default()
-                        } else {
-                            String::new()
-                        };
-                        query.player_slot = None;
-                        query.exact_player = true;
-                        query.min_review_score = None;
-                        query.after = if mine {
-                            filters::near_date(365)
-                        } else {
-                            String::new()
-                        };
-                        view.online_form.sync_online(&query, window, cx);
-                        view.run_search(cx);
-                    } else {
-                        let mut query = view.local_form.encode_local(cx);
-                        query["player"] = json!(if mine {
-                            player.as_deref().unwrap_or("")
-                        } else {
-                            ""
-                        });
-                        query["exactPlayer"] = json!(true);
-                        query["playerSlot"] = Value::Null;
-                        query["after"] = json!("");
-                        view.local_form.restore_local(&query, window, cx);
-                        view.apply_local_search(cx);
-                    }
-                }))
-                .into_any_element()
-        })
-        .collect()
+        let mut options = vec![(Whose::Everyone, t("replays.search.preset.newest"))];
+        if player.is_some() {
+            options.push((Whose::Own, t("replays.search.preset.myReplays")));
+        }
+        if online {
+            options.push((Whose::Friend, t("replays.search.friends")));
+        }
+        let owner = cx.weak_entity();
+        search_bar::switch(
+            "replays-presets",
+            "designSystem.searchPanel.scope",
+            options,
+            if own { Whose::Own } else { Whose::Everyone },
+            move |whose, window, cx| {
+                let _ = owner.update(cx, |view, cx| match whose {
+                    Whose::Friend => super::friend::open(view, window, cx),
+                    Whose::Own => view.choose_player(online, player.as_deref(), window, cx),
+                    Whose::Everyone => view.choose_player(online, None, window, cx),
+                });
+            },
+            cx,
+        )
     }
 
     fn sort_menu(&self, online: bool, cx: &mut Context<ReplaysView>) -> impl IntoElement {
@@ -2190,6 +2169,43 @@ pub(super) fn iso_date(timestamp: u64) -> String {
 #[cfg(test)]
 #[path = "search_benchmark.rs"]
 mod search_benchmark;
+
+impl ReplaysView {
+    /// Searches for the replays of one player, or of everyone.
+    fn choose_player(
+        &mut self,
+        online: bool,
+        player: Option<&str>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if online {
+            if !self.ensure_valid_online_search(cx) {
+                return;
+            }
+            let mut query = self.online_draft(cx);
+            query.player = player.unwrap_or_default().to_owned();
+            query.player_slot = None;
+            query.exact_player = true;
+            query.min_review_score = None;
+            query.after = if player.is_some() {
+                filters::near_date(365)
+            } else {
+                String::new()
+            };
+            self.online_form.sync_online(&query, window, cx);
+            self.run_search(cx);
+        } else {
+            let mut query = self.local_form.encode_local(cx);
+            query["player"] = json!(player.unwrap_or_default());
+            query["exactPlayer"] = json!(true);
+            query["playerSlot"] = Value::Null;
+            query["after"] = json!("");
+            self.local_form.restore_local(&query, window, cx);
+            self.apply_local_search(cx);
+        }
+    }
+}
 
 #[cfg(all(test, windows))]
 impl ReplaysView {
