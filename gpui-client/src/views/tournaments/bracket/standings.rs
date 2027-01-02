@@ -3,9 +3,16 @@ use gpui_kit::component::scroll::ScrollableElement;
 
 use super::*;
 
-/// The least a name and a number need before the table scrolls sideways.
-const NAME_WIDTH: f32 = 190.;
-const METRIC_WIDTH: f32 = 66.;
+/// The picture and its gap before a player's name.
+const AVATAR_WIDTH: f32 = 64.;
+const PLACE_WIDTH: f32 = 46.;
+/// What a panel's padding and border take on both sides together.
+const PANEL_EDGES: f32 = 42.;
+
+/// The room a text takes, near enough to size a column by.
+fn text_width(text: &str) -> f32 {
+    text.chars().count() as f32 * 7.5 + 10.
+}
 
 struct Row {
     id: String,
@@ -340,35 +347,60 @@ fn table(
     let colors = d.colors;
     let core = d.core.clone();
     let len = rows.len();
-    let result_width = result_key.map_or(0., |_| {
-        let longest = rows
-            .iter()
-            .map(|row| row.result.chars().count())
-            .max()
-            .unwrap_or(0);
-        (longest as f32 * 7.5 + 12.).clamp(148., 300.)
+    // Each column is as wide as what stands in it and the table as wide as its
+    // columns: a short line is followed from the name to its numbers at a glance.
+    let widest = |texts: &mut dyn Iterator<Item = f32>| texts.fold(0., f32::max);
+    let result_width = result_key.map_or(0., |key| {
+        widest(&mut rows.iter().map(|row| text_width(&row.result)))
+            .max(text_width(&t(key)))
+            .min(300.)
     });
+    let name_width = widest(&mut rows.iter().map(|row| {
+        text_width(&row.name)
+            + if row.player.is_some() {
+                AVATAR_WIDTH
+            } else {
+                0.
+            }
+    }))
+    .clamp(140., 300.);
+    let metric_widths = metrics
+        .iter()
+        .enumerate()
+        .map(|(index, key)| {
+            widest(
+                &mut rows
+                    .iter()
+                    .filter_map(|row| row.numeric.get(index))
+                    .map(|value| text_width(value)),
+            )
+            .max(text_width(&t(key)))
+        })
+        .collect::<Vec<_>>();
+    let rating_width = text_width(&t("tournaments.entrants.ratingColumn"));
     let rated = rows.iter().any(|row| {
         (row.player.as_ref())
             .and_then(|(_, profile)| profile.as_ref()?.headline_rating())
             .is_some()
     });
-    let width = 54.
-        + NAME_WIDTH
-        + metrics.len() as f32 * (METRIC_WIDTH + 8.)
-        + result_width
-        + if rated { METRIC_WIDTH + 8. } else { 0. }
-        + 32.
+    let place_width = text_width(&t("tournaments.standings.place")).max(PLACE_WIDTH);
+    let gap = f32::from(colors.space(3));
+    let columns = [place_width, name_width]
+        .into_iter()
+        .chain(rated.then_some(rating_width))
+        .chain(metric_widths.iter().copied())
+        .chain(result_key.map(|_| result_width))
+        .collect::<Vec<_>>();
+    let width = columns.iter().sum::<f32>()
+        + (columns.len() - 1) as f32 * gap
+        + f32::from(colors.space(2)) * 2.
         + f32::from(crate::scrollbars::GUTTER);
     let palette = colors.clone();
-    // Every column takes the same share, so they stand equally far apart; only
-    // where the room is short does one keep the least it needs.
-    let share = |least: f32| div().flex_1().min_w(px(least)).truncate();
-    let cell = move |text: String, least: f32| share(least).child(text);
+    let cell = |text: String, width| div().w(px(width)).flex_none().truncate().child(text);
     let labels = div()
         .flex()
         .items_center()
-        .gap(colors.space(2))
+        .gap(px(gap))
         .h(px(32.))
         .px(colors.space(2))
         .pr(colors.space(2) + crate::scrollbars::GUTTER)
@@ -376,19 +408,13 @@ fn table(
         .text_size(px(12.))
         .font_weight(FontWeight::SEMIBOLD)
         .text_color(colors.muted)
-        .child(
-            div()
-                .w(px(54.))
-                .flex_none()
-                .truncate()
-                .child(t("tournaments.standings.place")),
-        )
-        .child(cell(t(name_key), NAME_WIDTH))
+        .child(cell(t("tournaments.standings.place"), place_width))
+        .child(cell(t(name_key), name_width))
         .when(rated, |labels| {
-            labels.child(cell(t("tournaments.entrants.ratingColumn"), METRIC_WIDTH))
+            labels.child(cell(t("tournaments.entrants.ratingColumn"), rating_width))
         })
-        .children(metrics.iter().map(|key| {
-            cell(t(key), METRIC_WIDTH)
+        .children(metrics.iter().zip(&metric_widths).map(|(key, width)| {
+            cell(t(key), *width)
                 .id(SharedString::from((*key).to_owned()))
                 .role(Role::ColumnHeader)
                 .aria_label(t(key))
@@ -402,7 +428,8 @@ fn table(
                 })
         }))
         .children(result_key.map(|key| cell(t(key), result_width)));
-    page_panel(colors).child(
+    // The panel's own padding and border around the table.
+    page_panel(colors).max_w(px(width + PANEL_EDGES)).child(
         div()
             .id(id)
             .role(Role::Table)
@@ -458,12 +485,12 @@ fn table(
                                                     .w_full()
                                                     .h(px(38.))
                                                     .px(palette.space(2))
-                                                    .gap(palette.space(2))
+                                                    .gap(px(gap))
                                                     .border_t_1()
                                                     .border_color(palette.border)
                                                     .hover(|row| row.bg(palette.surface_hover))
                                                     .child(
-                                                        div().w(px(54.)).flex_none().child(
+                                                        div().w(px(place_width)).flex_none().child(
                                                             div()
                                                                 .flex()
                                                                 .items_center()
@@ -483,7 +510,10 @@ fn table(
                                                         ),
                                                     )
                                                     .child(
-                                                        share(NAME_WIDTH)
+                                                        div()
+                                                            .w(px(name_width))
+                                                            .flex_none()
+                                                            .truncate()
                                                             .when(row.champion, |cell| {
                                                                 cell.font_weight(
                                                                     FontWeight::SEMIBOLD,
@@ -515,15 +545,18 @@ fn table(
                                                         );
                                                         line.child(
                                                             shared::rating_cell(profile, &palette)
-                                                                .flex_1()
-                                                                .min_w(px(METRIC_WIDTH))
+                                                                .w(px(rating_width))
                                                                 .text_left()
                                                                 .text_size(px(12.)),
                                                         )
                                                     })
-                                                    .children(row.numeric.iter().map(|value| {
-                                                        cell(value.clone(), METRIC_WIDTH)
-                                                    }))
+                                                    .children(
+                                                        row.numeric.iter().zip(&metric_widths).map(
+                                                            |(value, width)| {
+                                                                cell(value.clone(), *width)
+                                                            },
+                                                        ),
+                                                    )
                                                     .children(result_key.map(|_| {
                                                         cell(row.result.clone(), result_width)
                                                     }))
