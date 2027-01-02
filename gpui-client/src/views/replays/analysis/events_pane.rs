@@ -34,10 +34,13 @@ pub(super) struct EventsPane {
     armies: Rc<HashMap<i32, ReplayArmy>>,
     /// The teams on the two sides, where the game had two.
     sides: Option<[i32; 2]>,
-    /// Players, kinds and sides the rows are for.
-    filter: Option<(Vec<i32>, Vec<ReplayEventKind>, Option<[i32; 2]>)>,
+    /// What the rows are for.
+    filter: Option<EventFilter>,
     rows: Rc<Vec<EventRow>>,
 }
+
+/// Chosen players and kinds, and the teams on the two sides.
+type EventFilter = (Vec<i32>, Vec<ReplayEventKind>, Option<[i32; 2]>);
 
 /// Positions in the timeline, left and right of the time.
 type EventRow = [Option<usize>; 2];
