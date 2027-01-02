@@ -1,0 +1,3 @@
+- Joining the same lobby again no longer asks to download mods you already have.
+- When the FAF server is down, the client now says so instead of showing "connecting" forever.
+- Dragging in the 3D map preview no longer stops at the edge of the preview. On Windows the cursor comes back in on the other side.
