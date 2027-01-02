@@ -253,6 +253,7 @@ impl EventFrame {
                 colors: &colors,
             };
             frame.head = self.head.clone();
+            frame.scroll = self.scroll.clone();
             frame.section_focus = self
                 .section_focus
                 .get_or_init(|| std::array::from_fn(|_| cx.focus_handle()))
@@ -262,7 +263,6 @@ impl EventFrame {
                 section,
                 self.share_copied,
                 layout.narrow_hero,
-                &self.scroll,
                 &context,
                 cx,
             )
@@ -361,6 +361,7 @@ pub(super) struct Frame {
     publish: Option<Option<u32>>,
     proposal: Option<String>,
     head: Rc<Cell<Pixels>>,
+    scroll: ScrollHandle,
     next: Option<NextStep>,
 }
 
@@ -454,6 +455,7 @@ impl Frame {
             sections: visible_sections(event, organiser),
             section_focus: Vec::new(),
             head: Rc::default(),
+            scroll: ScrollHandle::new(),
             chat_ping: organiser && event.chat_ping_count > 0,
             entry,
             logged_in: event.viewer.logged_in,
@@ -479,7 +481,6 @@ impl Frame {
         section: Section,
         share_copied: bool,
         narrow_hero: bool,
-        scroll: &ScrollHandle,
         context: &sections::DetailContext<'_>,
         cx: &mut Context<TournamentsView>,
     ) -> impl IntoElement {
@@ -504,12 +505,12 @@ impl Frame {
         let pinned_width = sections::pinned_width(context.width - colors.space(4) * 2., widest);
         let pinned = sections::pinned(&self.id, context, pinned_width, cx);
         // It stays in view while the page beside it is scrolled.
-        let scrolled = -scroll.offset().y;
+        let scrolled = -self.scroll.offset().y;
         let follow = (scrolled - self.head.get()).max(px(0.));
         let pinned = pinned
             .map(|pinned| pinned.when(!context.narrow, |pinned| pinned.relative().top(follow)));
         let ruler = {
-            let (scroll, head, ui) = (scroll.clone(), self.head.clone(), context.ui.clone());
+            let (scroll, head, ui) = (self.scroll.clone(), self.head.clone(), context.ui.clone());
             let gap = colors.space(4);
             canvas(
                 move |bounds, window, cx| {

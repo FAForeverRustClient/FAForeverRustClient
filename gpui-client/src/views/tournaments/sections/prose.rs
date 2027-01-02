@@ -133,7 +133,7 @@ pub(super) fn picture_box(
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{as_typed, take_pictures, Picture};
 
     #[test]
     fn pictures_leave_the_text_and_keep_their_link() {
