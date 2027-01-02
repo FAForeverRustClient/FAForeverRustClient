@@ -15,6 +15,7 @@ use gpui_kit::*;
 use crate::i18n::{t, t_args};
 use crate::theme::{tokens, Tokens};
 
+use super::layout::{empty_state, pane_heading, segment, segments};
 use super::model::{axis_label, stat_label_key, unit_category_token, UNIT_CATEGORIES};
 use super::{chart_frame, ReplayInsightsDialog};
 
@@ -325,14 +326,12 @@ impl ReplayInsightsDialog {
     pub(super) fn render_game_stats(
         &mut self,
         stats: &[ReplayPlayerStats],
+        width: f32,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let colors = tokens(cx).clone();
         if stats.is_empty() {
-            return div()
-                .py(colors.space(4))
-                .text_color(colors.muted)
-                .child(t("replays.insights.noGameStats"))
+            return empty_state("leaderboard", t("replays.insights.noGameStats"), cx)
                 .into_any_element();
         }
 
@@ -345,21 +344,14 @@ impl ReplayInsightsDialog {
         ];
         let order: Vec<StatsTab> = sub_tabs.iter().map(|(tab, _)| *tab).collect();
 
-        let tab_bar = div()
-            .id("replay-stats-tabs")
+        let tab_bar = segments("replay-stats-tabs", &colors)
             .role(Role::TabList)
             .aria_label(t("replays.insights.statsTabsAria"))
-            .flex()
-            .flex_none()
-            .gap(px(4.))
-            .overflow_x_hidden()
-            .border_b_1()
-            .border_color(colors.border)
             .children(sub_tabs.into_iter().enumerate().map(|(ix, (tab, key))| {
                 let focus = self.stats_tab_focus[ix.min(self.stats_tab_focus.len() - 1)].clone();
                 let next_focus = self.stats_tab_focus.clone();
                 let order = order.clone();
-                super::section_tab(
+                segment(
                     ("stats-subtab", ix),
                     t(key),
                     active_tab == tab,
@@ -370,8 +362,8 @@ impl ReplayInsightsDialog {
                     dialog.game_stats.tab = tab;
                     cx.notify();
                 }))
-                .on_key_down(
-                    cx.listener(move |dialog, event: &KeyDownEvent, window, cx| {
+                .on_key_down(cx.listener(
+                    move |dialog, event: &KeyDownEvent, window, cx| {
                         let Some(next) = crate::tab_keys::tab_key_target(event, ix, order.len())
                         else {
                             return;
@@ -382,12 +374,14 @@ impl ReplayInsightsDialog {
                         dialog.game_stats.tab = order[next];
                         cx.notify();
                         cx.stop_propagation();
-                    }),
-                )
-                .child(t(key))
+                    },
+                ))
             }));
 
         let charts = charts_for_tab(active_tab, stats);
+        // Side by side only where every player's bars stay readable.
+        let two_columns =
+            width >= 960. && charts.len() > 1 && stats.len() <= 4 && active_tab != StatsTab::Units;
         let rendered_charts: Vec<AnyElement> = charts
             .into_iter()
             .map(|spec| self.render_bar_chart(&spec, false, cx))
@@ -397,8 +391,18 @@ impl ReplayInsightsDialog {
             .flex()
             .flex_col()
             .gap(colors.space(3))
-            .child(tab_bar)
-            .children(rendered_charts)
+            .child(pane_heading(
+                t("replays.insights.gameStats"),
+                Some(tab_bar.into_any_element()),
+                cx,
+            ))
+            .child(
+                div()
+                    .grid()
+                    .grid_cols(if two_columns { 2 } else { 1 })
+                    .gap(colors.space(3))
+                    .children(rendered_charts),
+            )
             .into_any_element()
     }
 
@@ -500,10 +504,16 @@ impl ReplayInsightsDialog {
                             _ => color,
                         };
                         if h > 0.0 {
-                            window.paint_quad(fill(
-                                Bounds::new(at(bx, top), size(px(w), px(h))),
-                                fill_color,
-                            ));
+                            let radius = px((w / 2.0).min(h).min(4.0));
+                            window.paint_quad(
+                                fill(Bounds::new(at(bx, top), size(px(w), px(h))), fill_color)
+                                    .corner_radii(Corners {
+                                        top_left: radius,
+                                        top_right: radius,
+                                        bottom_left: px(0.),
+                                        bottom_right: px(0.),
+                                    }),
+                            );
                             if bar_width > 26.0 {
                                 labels.push(
                                     PlotText::new(
@@ -591,10 +601,6 @@ impl ReplayInsightsDialog {
             .relative()
             .w_full()
             .h(px(height))
-            .bg(colors.bg)
-            .border_1()
-            .border_color(colors.border)
-            .rounded(colors.radius("md"))
             .overflow_hidden()
             .child(plot_canvas)
             .children(y_labels)

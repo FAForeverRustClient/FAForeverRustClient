@@ -8,13 +8,13 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::rc::Rc;
 
 use faf_domain::state::ReplayAnalysis;
-use gpui_kit::component::button::ButtonVariants;
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 
 use crate::i18n::{t, t_args, t_count};
 use crate::theme::tokens;
 
+use super::layout::{empty_state, player_pill};
 use super::model::{
     activity_series, chart_players, command_name, format_game_time, index_orders,
     orders_in_window_indexed, peak_of, player_color_hsla, ActivitySeries, AnalysedPlayer,
@@ -22,8 +22,6 @@ use super::model::{
 };
 use super::{chart_frame, ReplayInsightsDialog};
 
-const NORMAL_HEIGHT: f32 = 264.;
-const ZOOMED_HEIGHT: f32 = 420.;
 const PAD_LEFT: f32 = 46.;
 const PAD_RIGHT: f32 = 14.;
 const PAD_TOP: f32 = 10.;
@@ -84,6 +82,7 @@ impl ActivityChartState {
     pub fn render(
         &mut self,
         analysis: &ReplayAnalysis,
+        height: f32,
         zoomed: bool,
         away: bool,
         cx: &mut Context<ReplayInsightsDialog>,
@@ -91,14 +90,10 @@ impl ActivityChartState {
         self.sync(analysis);
         let colors = tokens(cx).clone();
         if self.peak == 0 {
-            return div()
-                .py(colors.space(4))
-                .text_color(colors.muted)
-                .child(t("replays.insights.noActivity"))
+            return empty_state("activity", t("replays.insights.noActivity"), cx)
                 .into_any_element();
         }
 
-        let height = if zoomed { ZOOMED_HEIGHT } else { NORMAL_HEIGHT };
         let total_ticks = analysis.ticks.max(1);
         let peak = self.peak.max(1);
         let grid_values: Vec<u32> = [0.0_f64, 0.25, 0.5, 0.75, 1.0]
@@ -158,7 +153,7 @@ impl ActivityChartState {
                     if values.is_empty() {
                         continue;
                     }
-                    let mut builder = PathBuilder::stroke(px(1.5));
+                    let mut builder = PathBuilder::stroke(px(2.));
                     for (ix, &value) in values.iter().enumerate() {
                         let pt = at(x_of((ix as u32).saturating_mul(*step)), y_of(value));
                         if ix == 0 {
@@ -239,10 +234,6 @@ impl ActivityChartState {
             .relative()
             .w_full()
             .h(px(height))
-            .bg(colors.bg)
-            .border_1()
-            .border_color(colors.border)
-            .rounded(colors.radius("md"))
             .overflow_hidden()
             .child(plot_canvas)
             .children(y_labels)
@@ -261,45 +252,24 @@ impl ActivityChartState {
                 }
             }));
 
-        let legend = div().flex().flex_wrap().gap(colors.space(1)).children(
+        let legend = div().flex().flex_wrap().gap(colors.space(2)).children(
             self.players.iter().enumerate().map(|(ix, player)| {
                 let source = player.source;
                 let off = self.hidden.contains(&source);
-                let swatch = player_color_hsla(player.color_index);
-                let name = player.name.clone();
-                crate::controls::button((if zoomed { "act-leg-z" } else { "act-leg" }, ix))
-                    .ghost()
-                    .h(px(28.))
-                    .px(colors.space(2))
-                    .border_1()
-                    .border_color(colors.border)
-                    .rounded(colors.radius("sm"))
-                    .bg(colors.surface)
-                    .when(off, |node| node.opacity(0.45))
-                    .accessibility_label(name.clone())
-                    .on_click(cx.listener(move |dialog, _, _, cx| {
-                        let hidden = &mut dialog.activity_chart.hidden;
-                        if !hidden.remove(&source) {
-                            hidden.insert(source);
-                        }
-                        cx.notify();
-                    }))
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap(px(6.))
-                            .text_size(px(12.))
-                            .child(
-                                div()
-                                    .size(px(10.))
-                                    .rounded(px(2.))
-                                    .bg(swatch)
-                                    .border_1()
-                                    .border_color(colors.border_strong),
-                            )
-                            .child(name),
-                    )
+                player_pill(
+                    (if zoomed { "act-leg-z" } else { "act-leg" }, ix),
+                    player.name.clone(),
+                    player_color_hsla(player.color_index),
+                    off,
+                    cx,
+                )
+                .on_click(cx.listener(move |dialog, _, _, cx| {
+                    let hidden = &mut dialog.activity_chart.hidden;
+                    if !hidden.remove(&source) {
+                        hidden.insert(source);
+                    }
+                    cx.notify();
+                }))
             }),
         );
 
@@ -308,7 +278,7 @@ impl ActivityChartState {
         let footer = div()
             .flex()
             .flex_col()
-            .gap(colors.space(2))
+            .gap(colors.space(3))
             .child(legend)
             .child(readout)
             .into_any_element();
@@ -348,11 +318,8 @@ impl ActivityChartState {
                 .h(px(168.))
                 .w_full()
                 .overflow_y_scroll()
-                .p(colors.space(2))
-                .px(colors.space(3))
-                .bg(colors.surface)
-                .border_1()
-                .border_color(colors.border)
+                .p(colors.space(3))
+                .bg(colors.bg)
                 .rounded(colors.radius("md"))
                 .flex()
                 .flex_col()
@@ -439,8 +406,6 @@ impl ActivityChartState {
                                     .py(px(2.))
                                     .rounded(colors.radius("sm"))
                                     .bg(colors.surface_raised)
-                                    .border_1()
-                                    .border_color(colors.border)
                                     .text_size(px(11.))
                                     .flex()
                                     .gap(px(4.))

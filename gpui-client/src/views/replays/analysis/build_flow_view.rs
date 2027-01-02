@@ -15,7 +15,7 @@ use gpui_kit::prelude::*;
 use gpui_kit::*;
 
 use crate::i18n::{t, t_args};
-use crate::theme::{icon, tokens};
+use crate::theme::tokens;
 
 use super::build_order::{
     build_entries, build_flow, default_pair, enhancement_words, flow_span, is_enhancement_removal,
@@ -23,6 +23,10 @@ use super::build_order::{
     MILESTONES,
 };
 use super::icons::icon_chain;
+use super::layout::{
+    content_width, empty_state, info_note, pane_heading, player_dot, table_card, table_head,
+    table_row,
+};
 use super::model::{analysed_players, format_game_time, player_color_hsla, TICKS_PER_SECOND};
 use super::{select_dropdown, ReplayInsightsDialog};
 
@@ -338,18 +342,10 @@ impl ReplayInsightsDialog {
         self.build_order.sync(analysis, units);
         let colors = tokens(cx).clone();
         let Some((first_src, second_src)) = self.build_order.pair else {
-            return div()
-                .py(colors.space(4))
-                .text_color(colors.muted)
-                .child(crate::i18n::label("replays.buildOrder.noPlayers"))
-                .into_any_element();
+            return empty_state("units", t("replays.buildOrder.noPlayers"), cx).into_any_element();
         };
         if self.build_order.players.is_empty() {
-            return div()
-                .py(colors.space(4))
-                .text_color(colors.muted)
-                .child(crate::i18n::label("replays.buildOrder.noPlayers"))
-                .into_any_element();
+            return empty_state("units", t("replays.buildOrder.noPlayers"), cx).into_any_element();
         }
 
         let catalogue = self.build_order.catalogue.clone();
@@ -377,14 +373,7 @@ impl ReplayInsightsDialog {
                         .flex()
                         .items_center()
                         .gap(colors.space(2))
-                        .child(
-                            div()
-                                .size(px(10.))
-                                .rounded(px(2.))
-                                .bg(player_color_hsla(player.color_index))
-                                .border_1()
-                                .border_color(colors.border_strong),
-                        )
+                        .child(player_dot(player_color_hsla(player.color_index), &colors))
                         .child(
                             div()
                                 .text_size(px(12.))
@@ -424,7 +413,9 @@ impl ReplayInsightsDialog {
             max_lane_span
         });
         let visible_window = self.build_order.window_choice.ticks(span).max(1);
-        let frame_width = (f32::from(window.viewport_size().width) - 140.0).clamp(520.0, 1280.0);
+        // Less the gap the pane leaves beside its scrollbar, the card's padding
+        // and its border.
+        let frame_width = (content_width(window) - 4. - 32. - 2.).max(480.);
 
         let window_controls = div()
             .id("bo-window-group")
@@ -459,7 +450,13 @@ impl ReplayInsightsDialog {
                 div()
                     .flex()
                     .flex_col()
+                    .min_w_0()
                     .gap(colors.space(2))
+                    .p(colors.space(4))
+                    .bg(colors.surface)
+                    .border_1()
+                    .border_color(colors.border)
+                    .rounded(colors.radius("lg"))
                     .child(
                         div()
                             .flex()
@@ -471,14 +468,10 @@ impl ReplayInsightsDialog {
                                     .flex()
                                     .items_center()
                                     .gap(colors.space(2))
-                                    .child(
-                                        div()
-                                            .size(px(10.))
-                                            .rounded(px(2.))
-                                            .bg(player_color_hsla(player.color_index))
-                                            .border_1()
-                                            .border_color(colors.border_strong),
-                                    )
+                                    .child(player_dot(
+                                        player_color_hsla(player.color_index),
+                                        &colors,
+                                    ))
                                     .child(
                                         div()
                                             .font_weight(FontWeight::SEMIBOLD)
@@ -522,7 +515,11 @@ impl ReplayInsightsDialog {
             .flex()
             .flex_col()
             .gap(colors.space(3))
-            .child(pickers)
+            .child(pane_heading(
+                t("replays.buildOrder.tab"),
+                Some(pickers.into_any_element()),
+                cx,
+            ))
             .when(!known_catalogue, |node| {
                 node.child(info_note("alert", t("replays.buildOrder.noUnitList"), cx))
             })
@@ -562,17 +559,7 @@ impl ReplayInsightsDialog {
     fn render_milestones_table(&self, sides: &[PlayerBuildSide], cx: &App) -> Div {
         let colors = tokens(cx);
         let ok_text = colors.color("ok-text");
-        let header = div()
-            .flex()
-            .items_center()
-            .px(colors.space(2))
-            .py(px(6.))
-            .bg(colors.surface_hover)
-            .border_b_1()
-            .border_color(colors.border)
-            .text_size(px(12.))
-            .font_weight(FontWeight::SEMIBOLD)
-            .text_color(colors.muted)
+        let header = table_head(colors)
             .child(
                 div()
                     .flex_1()
@@ -596,15 +583,8 @@ impl ReplayInsightsDialog {
                 (Some(a), Some(b)) if a != b => Some(a.min(b)),
                 _ => None,
             };
-            div()
-                .flex()
-                .items_center()
-                .px(colors.space(2))
-                .py(px(5.))
-                .when(row_ix + 1 < MILESTONES.len(), |node| {
-                    node.border_b_1().border_color(colors.border)
-                })
-                .text_size(px(12.))
+            table_row(("bo-milestone", row_ix), colors)
+                .py(px(6.))
                 .child(
                     div()
                         .flex_1()
@@ -626,15 +606,7 @@ impl ReplayInsightsDialog {
                 }))
         });
 
-        div()
-            .w_full()
-            .bg(colors.surface)
-            .border_1()
-            .border_color(colors.border)
-            .rounded(colors.radius("md"))
-            .overflow_hidden()
-            .child(header)
-            .children(rows)
+        table_card(false, cx).child(header).children(rows)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1074,23 +1046,6 @@ fn should_consume_horizontal_scroll(delta: Point<Pixels>, precise: bool) -> bool
         return false;
     }
     ay.is_zero() || (!precise && ax > ay)
-}
-
-fn info_note(icon_name: &str, text: String, cx: &App) -> Div {
-    let colors = tokens(cx);
-    div()
-        .flex()
-        .items_start()
-        .gap(px(6.))
-        .text_size(px(12.))
-        .text_color(colors.muted)
-        .child(
-            div()
-                .pt(px(2.))
-                .flex_none()
-                .child(icon(icon_name).size(px(13.))),
-        )
-        .child(div().flex_1().min_w_0().child(text))
 }
 
 /// Shared build-flow canvas primitive: vertical time-axis gridlines.

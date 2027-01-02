@@ -20,6 +20,7 @@ pub(in crate::views) mod build_order;
 mod game_stats;
 mod heatmap;
 pub(super) mod icons;
+mod layout;
 mod model;
 
 use crate::menu::AccessibleMenu;
@@ -48,7 +49,7 @@ use gpui_kit::*;
 use crate::core::{Core, Slice, StateChanged};
 use crate::i18n::{t, t_args, t_count};
 use crate::tab_keys::tab_key_target;
-use crate::theme::{icon, tokens, Tokens};
+use crate::theme::{icon, tokens};
 use crate::views::leaderboard::format;
 use crate::views::maps::vault;
 use crate::views::play::maps::{MapIndex, PreviewCache};
@@ -60,10 +61,11 @@ use build_flow_view::BuildOrderState;
 use game_stats::{find_chart_by_id, GameStatsState};
 use heatmap::HeatmapState;
 use icons::{faction_icon, faction_key, icon_chain};
+use layout::{empty_state, info_note, player_dot, tab_pane, table_card, table_head, table_row};
 use model::{
     activity_rows, analysed_players, channel_label, chat_senders, format_chat_time,
-    format_game_time, game_option_label, is_observer_team, player_color_hsla, replay_timeline,
-    ChatIndex, ChatSender, ReplayEventKind, ReplayTimelineEvent, EVENT_KINDS,
+    format_game_time, game_option_label, is_observer_team, is_transfer_message, player_color_hsla,
+    replay_timeline, ChatIndex, ChatSender, ReplayEventKind, ReplayTimelineEvent, EVENT_KINDS,
 };
 
 static READ_OWNER: AtomicU32 = AtomicU32::new(1);
@@ -82,12 +84,55 @@ enum InsightTab {
 }
 
 impl InsightTab {
+    fn icon(self) -> &'static str {
+        match self {
+            Self::Options => "settings",
+            Self::Chat => "chat",
+            Self::Players => "users",
+            Self::BuildOrder => "units",
+            Self::Events => "flag",
+            Self::Graph => "activity",
+            Self::Heatmap => "maps",
+            Self::Stats => "leaderboard",
+            Self::Mods => "mods",
+        }
+    }
+
+    /// Tabs with the same number stand together in the navigation: the file
+    /// itself, the players, the charts.
+    fn group(self) -> u8 {
+        match self {
+            Self::Options | Self::Chat | Self::Mods => 0,
+            Self::Players | Self::BuildOrder | Self::Events => 1,
+            Self::Graph | Self::Heatmap | Self::Stats => 2,
+        }
+    }
+
     fn needs_analysis(self) -> bool {
         matches!(
             self,
             Self::BuildOrder | Self::Events | Self::Graph | Self::Heatmap | Self::Stats
         )
     }
+}
+
+/// A player's line in the Players tab, from the full analysis or, before that
+/// is read, from the replay's command counts alone.
+struct PlayerLine {
+    name: String,
+    color: Option<Hsla>,
+    faction: Option<i32>,
+    country: String,
+    rating: Option<i32>,
+    commands: usize,
+    per_minute: Option<f64>,
+    last_tick: Option<u32>,
+}
+
+/// Players under one heading, such as their team.
+struct PlayerGroup {
+    title: Option<String>,
+    players: Vec<PlayerLine>,
 }
 
 #[derive(Clone, PartialEq, Eq)]
@@ -109,18 +154,19 @@ pub(super) fn open(
     cx: &mut App,
 ) {
     let view = cx.new(|cx| ReplayInsightsDialog::new(core, target, title, teams, window, cx));
-    let radius = tokens(cx).radius("lg");
-    window.open_dialog(cx, move |dialog, window, _| {
-        // `.modal-panel.replay-insights`: `min(1480px, 96vw)` by `92vh`,
-        // centred, 16 px inside, with its own heading under the close button
-        // rather than a title bar and a footer.
+    window.open_dialog(cx, move |dialog, window, cx| {
+        // `min(1480px, 96vw)` by `92vh`, centred. The view draws its own
+        // heading and navigation up to the edges, so there is no padding.
         let viewport = window.viewport_size();
+        let colors = tokens(cx);
         let on_close_view = view.clone();
         dialog
-            .width(px((f32::from(viewport.width) * 0.96).min(1480.)))
+            .width(px(layout::dialog_width(window)))
             .margin_top(px(f32::from(viewport.height) * 0.04))
-            .p(px(16.))
-            .rounded(radius)
+            .p(px(0.))
+            .bg(colors.bg)
+            .border_color(colors.border)
+            .rounded(colors.radius("xl"))
             .on_close(move |_, window, cx| {
                 on_close_view.update(cx, |this, cx| this.on_close(window, cx));
             })
@@ -557,7 +603,7 @@ impl ReplayInsightsDialog {
         })
         .detach();
         window.open_dialog(cx, move |dialog, window, _| {
-            let width = (f32::from(window.viewport_size().width) - 48.).clamp(640., 1560.);
+            let width = enlarged_width(window);
             dialog
                 .title(title.clone())
                 .width(px(width))
@@ -627,22 +673,13 @@ impl ReplayInsightsDialog {
     }
 
     fn render_loading(&self, label_key: &str, cx: &App) -> Stateful<Div> {
-        let colors = tokens(cx);
-        div()
+        empty_state("hourglass", t(label_key), cx)
             .id("replay-insights-loading")
             .role(Role::Status)
             .aria_label(t(label_key))
-            .flex()
-            .items_center()
-            .gap(colors.space(2))
-            .py(colors.space(4))
-            .text_color(colors.muted)
-            .text_size(px(13.))
-            .child(icon("refresh").size(px(15.)))
-            .child(t(label_key))
     }
 
-    fn render_options_pane(&self, details: &ReplayDetails, cx: &App) -> AnyElement {
+    fn render_options_pane(&self, details: &ReplayDetails, width: f32, cx: &App) -> AnyElement {
         let colors = tokens(cx);
         let query = self.option_filter.trim().to_lowercase();
         let filtered: Vec<_> = details
@@ -658,104 +695,80 @@ impl ReplayInsightsDialog {
             })
             .collect();
 
-        let toolbar = div().flex().justify_end().child(
-            div().w(px(240.)).child(
-                Input::new(&self.option_filter_input)
-                    .small()
-                    .min_h(px(32.))
-                    .bg(colors.bg)
-                    .text_size(crate::text_scale::body())
-                    .aria_label(crate::i18n::label("replays.detail.filterOptions")),
-            ),
+        let tools = div().w(px(240.)).child(
+            Input::new(&self.option_filter_input)
+                .small()
+                .min_h(px(32.))
+                .bg(colors.surface)
+                .text_size(crate::text_scale::body())
+                .aria_label(crate::i18n::label("replays.detail.filterOptions")),
         );
 
-        let header = div()
-            .flex()
-            .items_center()
-            .px(colors.space(2))
-            .py(px(6.))
-            .bg(colors.surface_hover)
-            .border_b_1()
-            .border_color(colors.border)
-            .text_size(px(12.))
-            .font_weight(FontWeight::SEMIBOLD)
-            .text_color(colors.muted)
-            .child(
-                div()
-                    .w(relative(0.36))
-                    .child(crate::i18n::label("replays.detail.optionName")),
-            )
-            .child(
-                div()
-                    .flex_1()
-                    .child(crate::i18n::label("replays.detail.optionValue")),
+        if filtered.is_empty() {
+            return tab_pane(
+                t("replays.detail.gameOptions"),
+                Some(tools.into_any_element()),
+                empty_state("search", t("replays.detail.noOptionsMatch"), cx),
+                cx,
             );
+        }
 
-        let body = if filtered.is_empty() {
-            div()
-                .p(colors.space(4))
-                .flex()
-                .justify_center()
-                .text_size(px(12.))
-                .text_color(colors.muted)
-                .child(crate::i18n::label("replays.detail.noOptionsMatch"))
-                .into_any_element()
-        } else {
-            div()
-                .id("replay-options-scroll")
-                .min_h_0()
-                .overflow_y_scrollbar()
-                .flex()
-                .flex_col()
-                .children(filtered.into_iter().enumerate().map(|(ix, option)| {
-                    div()
-                        .flex()
-                        .items_start()
-                        .gap(colors.space(2))
-                        .px(colors.space(2))
-                        .py(px(5.))
-                        .border_b_1()
-                        .border_color(colors.border)
-                        .hover(|style| style.bg(colors.surface_hover))
-                        .text_size(px(12.))
-                        .id(("replay-opt-row", ix))
-                        .child(
-                            div()
-                                .w(relative(0.36))
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .child(game_option_label(&option.key)),
-                        )
-                        .child(div().flex_1().min_w_0().child(option.value.clone()))
-                }))
-                .into_any_element()
-        };
-
-        div()
-            .flex()
-            .flex_col()
-            .flex_1()
-            .min_h_0()
-            .gap(colors.space(2))
-            .child(toolbar)
-            .child(
+        // Two columns, read downwards, where there is room for them.
+        let columns = if width >= 760. { 2 } else { 1 };
+        let per_column = filtered.len().div_ceil(columns);
+        let lists = filtered
+            .chunks(per_column)
+            .enumerate()
+            .map(|(column, options)| {
                 div()
                     .flex()
                     .flex_col()
+                    .flex_1()
+                    .min_w_0()
+                    .when(column > 0, |list| {
+                        list.border_l_1().border_color(colors.border)
+                    })
+                    .children(options.iter().enumerate().map(|(row, option)| {
+                        table_row(("replay-opt-row", column * per_column + row), colors)
+                            .justify_between()
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .text_color(colors.muted)
+                                    .child(game_option_label(&option.key)),
+                            )
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .text_right()
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .child(option.value.clone()),
+                            )
+                    }))
+            });
+
+        tab_pane(
+            t("replays.detail.gameOptions"),
+            Some(tools.into_any_element()),
+            table_card(false, cx).child(
+                div()
+                    .id("replay-options-scroll")
                     .min_h_0()
-                    .bg(colors.surface)
-                    .border_1()
-                    .border_color(colors.border)
-                    .rounded(colors.radius("md"))
-                    .overflow_hidden()
-                    .child(header)
-                    .child(body),
-            )
-            .into_any_element()
+                    .overflow_y_scrollbar()
+                    .flex()
+                    .items_start()
+                    .children(lists),
+            ),
+            cx,
+        )
     }
 
     fn render_chat_pane(
         &mut self,
         details: &Arc<ReplayDetails>,
+        analysis: Option<&Arc<ReplayAnalysis>>,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let colors = tokens(cx).clone();
@@ -926,317 +939,393 @@ impl ReplayInsightsDialog {
                 Input::new(&self.chat_search_input)
                     .small()
                     .min_h(px(32.))
-                    .bg(colors.bg)
+                    .bg(colors.surface)
                     .text_size(crate::text_scale::body())
                     .aria_label(crate::i18n::label("replays.insights.searchChat")),
             ),
         );
 
-        let header = div()
-            .flex()
-            .items_center()
-            .gap(colors.space(2))
-            .px(colors.space(2))
-            .py(px(6.))
-            .bg(colors.surface_hover)
-            .border_b_1()
-            .border_color(colors.border)
-            .text_size(px(12.))
-            .font_weight(FontWeight::SEMIBOLD)
-            .text_color(colors.muted)
+        if rows.is_empty() {
+            return tab_pane(
+                t("replays.detail.chat"),
+                Some(toolbar.into_any_element()),
+                empty_state(
+                    "chat",
+                    t(if messages.is_empty() {
+                        "replays.detail.noChat"
+                    } else {
+                        "replays.insights.noChatMatch"
+                    }),
+                    cx,
+                ),
+                cx,
+            );
+        }
+
+        // Known once the analysis is read; until then the dots stay grey.
+        let player_colors: HashMap<String, Hsla> = analysis
+            .map(|analysis| {
+                analysis
+                    .armies
+                    .iter()
+                    .map(|army| (army.name.clone(), player_color_hsla(army.color)))
+                    .collect()
+            })
+            .unwrap_or_default();
+        let header = table_head(&colors)
             .child(
                 div()
-                    .w(px(72.))
+                    .w(px(64.))
+                    .flex_none()
                     .child(crate::i18n::label("replays.detail.chatTime")),
             )
             .child(
                 div()
-                    .w(px(140.))
+                    .w(px(168.))
+                    .flex_none()
                     .child(crate::i18n::label("replays.detail.chatSender")),
-            )
-            .child(
-                div()
-                    .w(px(72.))
-                    .child(crate::i18n::label("replays.insights.channel")),
             )
             .child(
                 div()
                     .flex_1()
                     .child(crate::i18n::label("replays.detail.chatMessage")),
+            )
+            .child(
+                div()
+                    .flex_none()
+                    .child(crate::i18n::label("replays.insights.channel")),
             );
-
-        let has_rows = !rows.is_empty();
-        let body = if !has_rows {
-            div()
-                .p(colors.space(4))
-                .flex()
-                .justify_center()
-                .text_size(px(12.))
-                .text_color(colors.muted)
-                .child(t(if !messages.is_empty() {
-                    "replays.insights.noChatMatch"
-                } else {
-                    "replays.detail.noChat"
-                }))
-                .into_any_element()
-        } else {
-            let details = details.clone();
-            let colors = colors.clone();
-            crate::scrollbars::variable(
-                self.chat_list.clone(),
-                list(self.chat_list.clone(), move |ix, _, _| {
-                    let message = &details.chat_messages[rows[ix]];
-                    div()
-                        .id(("replay-chat-row", ix))
-                        .w_full()
-                        .flex()
-                        .items_start()
-                        .gap(colors.space(2))
-                        .px(colors.space(2))
-                        .py(px(5.))
-                        .border_b_1()
-                        .border_color(colors.border)
-                        .hover(|style| style.bg(colors.surface_hover))
-                        .text_size(px(12.))
-                        .child(
-                            div()
-                                .w(px(72.))
-                                .flex_none()
-                                .text_color(colors.muted)
-                                .font_family(colors.mono_font_family.clone())
-                                .child(format_chat_time(message.time_seconds)),
-                        )
-                        .child(
-                            div()
-                                .w(px(140.))
-                                .flex_none()
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .truncate()
-                                .child(message.sender.clone()),
-                        )
-                        .child(
-                            div()
-                                .w(px(72.))
-                                .flex_none()
-                                .text_color(colors.muted)
-                                .truncate()
-                                .child(channel_label(&message.to)),
-                        )
-                        .child(div().flex_1().min_w_0().child(message.message.clone()))
-                        .into_any_element()
-                })
-                .flex_1()
-                .min_h_0(),
-            )
-            .into_any_element()
-        };
-
-        div()
-            .flex()
-            .flex_col()
-            .flex_1()
-            .min_h_0()
-            .gap(colors.space(2))
-            .child(toolbar)
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    // A virtual list has no height of its own: without the
-                    // rest of the pane it collapses and shows no row (#904).
-                    .when(has_rows, |table| table.flex_1())
-                    .min_h_0()
-                    .bg(colors.surface)
-                    .border_1()
-                    .border_color(colors.border)
-                    .rounded(colors.radius("md"))
-                    .overflow_hidden()
-                    .child(header)
-                    .child(body),
-            )
-            .into_any_element()
-    }
-
-    fn render_players_pane(&self, analysis: &ReplayAnalysis, cx: &App) -> AnyElement {
-        let colors = tokens(cx);
-        let players = analysed_players(analysis);
-        if players.is_empty() {
-            return div()
-                .py(colors.space(4))
-                .text_color(colors.muted)
-                .child(crate::i18n::label("replays.insights.noActivity"))
-                .into_any_element();
-        }
-        let busiest = players.iter().map(|p| p.commands).max().unwrap_or(0);
-
-        let header = div()
-            .flex()
-            .items_center()
-            .gap(colors.space(2))
-            .px(colors.space(2))
-            .py(px(6.))
-            .bg(colors.surface_hover)
-            .border_b_1()
-            .border_color(colors.border)
-            .text_size(px(12.))
-            .font_weight(FontWeight::SEMIBOLD)
-            .text_color(colors.muted)
-            .child(
-                div()
-                    .flex_1()
-                    .min_w(px(160.))
-                    .child(crate::i18n::label("replays.insights.player")),
-            )
-            .child(
-                div()
-                    .w(px(88.))
-                    .child(crate::i18n::label("replays.roster.team")),
-            )
-            .child(
-                div()
-                    .w(px(76.))
-                    .child(crate::i18n::label("replays.detail.avgRating")),
-            )
-            .child(
-                div()
-                    .w(px(84.))
-                    .child(crate::i18n::label("replays.insights.commands")),
-            )
-            .child(
-                div()
-                    .w(px(120.))
-                    .child(crate::i18n::label("replays.insights.perMinute")),
-            )
-            .child(
-                div()
-                    .w(px(84.))
-                    .child(crate::i18n::label("replays.insights.lastAction")),
-            );
-
-        let rows = players.into_iter().enumerate().map(|(ix, player)| {
-            let team_text = if player.team > 1 {
-                (player.team - 1).to_string()
-            } else {
-                t("replays.roster.freeForAll")
-            };
-            let rating_text = player
-                .rating
-                .map_or_else(|| t("common.notAvailable"), |r| r.to_string());
-            let rate_text = player
-                .per_minute
-                .map_or_else(|| t("common.notAvailable"), format::decimal);
-            let bar_share = if busiest > 0 {
-                (player.commands as f32 / busiest as f32).clamp(0.0, 1.0)
-            } else {
-                0.0
-            };
-
-            div()
-                .id(("replay-player-row", ix))
-                .flex()
-                .items_center()
-                .gap(colors.space(2))
-                .px(colors.space(2))
-                .py(px(6.))
-                .border_b_1()
-                .border_color(colors.border)
-                .hover(|style| style.bg(colors.surface_hover))
-                .text_size(px(12.))
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w(px(160.))
-                        .flex()
-                        .items_center()
-                        .gap(px(6.))
-                        .child(
-                            div()
-                                .size(px(10.))
-                                .flex_none()
-                                .rounded(px(2.))
-                                .bg(player_color_hsla(player.color_index))
-                                .border_1()
-                                .border_color(colors.border_strong),
-                        )
-                        .child(
-                            div()
-                                .size(px(14.))
-                                .flex_none()
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .children(faction_icon(player.faction, px(14.), cx)),
-                        )
-                        .child(div().truncate().child(player.name))
-                        .when(!player.country.is_empty(), |node| {
-                            node.child(
-                                div()
-                                    .text_size(px(11.))
-                                    .text_color(colors.muted)
-                                    .child(player.country.to_uppercase()),
-                            )
-                        }),
-                )
-                .child(div().w(px(88.)).truncate().child(team_text))
-                .child(div().w(px(76.)).child(rating_text))
-                .child(div().w(px(84.)).child(player.commands.to_string()))
-                .child(
-                    div()
-                        .w(px(120.))
-                        .flex()
-                        .flex_col()
-                        .gap(px(3.))
-                        .child(div().font_weight(FontWeight::SEMIBOLD).child(rate_text))
-                        .child(
-                            div()
-                                .h(px(3.))
-                                .w(relative(bar_share))
-                                .min_w(px(2.))
-                                .rounded(px(999.))
-                                .bg(colors.accent.opacity(0.55)),
-                        ),
-                )
-                .child(div().w(px(84.)).child(format_game_time(player.last_tick)))
-        });
-
-        div()
-            .flex()
-            .flex_col()
-            .flex_1()
-            .min_h_0()
-            .gap(colors.space(2))
-            .child(
-                div()
-                    .flex()
+        let details = details.clone();
+        let body = crate::scrollbars::variable(
+            self.chat_list.clone(),
+            list(self.chat_list.clone(), move |ix, _, _| {
+                let message = &details.chat_messages[rows[ix]];
+                // A run of lines by one player names them strongly once.
+                let repeated =
+                    ix > 0 && details.chat_messages[rows[ix - 1]].sender == message.sender;
+                let dot = player_colors
+                    .get(&message.sender)
+                    .copied()
+                    .unwrap_or(colors.subtle);
+                table_row(("replay-chat-row", ix), &colors)
                     .items_start()
-                    .gap(px(6.))
-                    .text_size(px(12.))
-                    .text_color(colors.muted)
+                    .py(px(6.))
                     .child(
                         div()
-                            .pt(px(2.))
+                            .w(px(64.))
                             .flex_none()
-                            .child(icon("info").size(px(13.))),
+                            .text_color(colors.muted)
+                            .text_size(px(12.))
+                            .font_family(colors.mono_font_family.clone())
+                            .child(format_chat_time(message.time_seconds)),
+                    )
+                    .child(
+                        div()
+                            .w(px(168.))
+                            .flex_none()
+                            .flex()
+                            .items_center()
+                            .gap(px(8.))
+                            .child(player_dot(dot, &colors))
+                            .child(
+                                div()
+                                    .min_w_0()
+                                    .truncate()
+                                    .map(|name| {
+                                        if repeated {
+                                            name.text_color(colors.muted)
+                                        } else {
+                                            name.font_weight(FontWeight::SEMIBOLD)
+                                        }
+                                    })
+                                    .child(message.sender.clone()),
+                            ),
                     )
                     .child(
                         div()
                             .flex_1()
                             .min_w_0()
-                            .child(crate::i18n::label("replays.insights.explainer")),
-                    ),
-            )
+                            .when(is_transfer_message(&message.message), |text| {
+                                text.text_color(colors.muted)
+                            })
+                            .child(message.message.clone()),
+                    )
+                    .child(
+                        div()
+                            .flex_none()
+                            .px(px(8.))
+                            .py(px(1.))
+                            .rounded(colors.radius("pill"))
+                            .bg(colors.surface_raised)
+                            .text_size(px(11.))
+                            .text_color(colors.muted)
+                            .child(channel_label(&message.to)),
+                    )
+                    .into_any_element()
+            })
+            .flex_1()
+            .min_h_0(),
+        );
+
+        tab_pane(
+            t("replays.detail.chat"),
+            Some(toolbar.into_any_element()),
+            table_card(true, cx).child(header).child(body),
+            cx,
+        )
+    }
+
+    fn render_players_pane(&self, analysis: &ReplayAnalysis, width: f32, cx: &App) -> AnyElement {
+        let players = analysed_players(analysis);
+        let has_teams = players.iter().any(|player| player.team > 1);
+        let mut groups: Vec<PlayerGroup> = Vec::new();
+        let mut last_team = None;
+        // They come sorted by team.
+        for player in players {
+            if groups.is_empty() || (has_teams && last_team != Some(player.team)) {
+                groups.push(PlayerGroup {
+                    title: has_teams.then(|| {
+                        if player.team > 1 {
+                            t_args(
+                                "replays.events.team",
+                                &[("team", &(player.team - 1).to_string())],
+                            )
+                        } else {
+                            t("replays.roster.freeForAll")
+                        }
+                    }),
+                    players: Vec::new(),
+                });
+            }
+            last_team = Some(player.team);
+            if let Some(group) = groups.last_mut() {
+                group.players.push(PlayerLine {
+                    color: Some(player_color_hsla(player.color_index)),
+                    name: player.name,
+                    faction: Some(player.faction),
+                    country: player.country,
+                    rating: player.rating,
+                    commands: player.commands,
+                    per_minute: player.per_minute,
+                    last_tick: Some(player.last_tick),
+                });
+            }
+        }
+        self.render_player_groups(groups, width, cx)
+    }
+
+    fn render_activity_fallback_pane(
+        &self,
+        details: &ReplayDetails,
+        width: f32,
+        cx: &App,
+    ) -> AnyElement {
+        let players: Vec<PlayerLine> =
+            activity_rows(&details.command_stats, &self.teams, details.sim_seconds)
+                .into_iter()
+                .map(|row| PlayerLine {
+                    name: row.player,
+                    color: None,
+                    faction: row
+                        .faction
+                        .filter(|_| row.team.is_some_and(|team| !is_observer_team(team))),
+                    country: String::new(),
+                    rating: row.rating,
+                    commands: row.commands as usize,
+                    per_minute: row.per_minute,
+                    last_tick: None,
+                })
+                .collect();
+        let groups = if players.is_empty() {
+            Vec::new()
+        } else {
+            vec![PlayerGroup {
+                title: None,
+                players,
+            }]
+        };
+        self.render_player_groups(groups, width, cx)
+    }
+
+    fn render_player_groups(&self, groups: Vec<PlayerGroup>, width: f32, cx: &App) -> AnyElement {
+        let colors = tokens(cx);
+        let title = t("replays.insights.activity");
+        if groups.is_empty() {
+            return tab_pane(
+                title,
+                None,
+                empty_state("users", t("replays.insights.noActivity"), cx),
+                cx,
+            );
+        }
+        let lines = || groups.iter().flat_map(|group| &group.players);
+        let busiest = lines().map(|player| player.commands).max().unwrap_or(0);
+        let has_last = lines().any(|player| player.last_tick.is_some());
+        // The bars go first where the columns get tight.
+        let bars = width >= 720.;
+        let number = |width: f32| div().w(px(width)).flex_none().text_right();
+        let commands_width = if bars { 240. } else { 80. };
+
+        let header = table_head(colors)
             .child(
                 div()
-                    .flex()
-                    .flex_col()
-                    .min_h_0()
-                    .bg(colors.surface)
-                    .border_1()
-                    .border_color(colors.border)
-                    .rounded(colors.radius("md"))
-                    .overflow_hidden()
-                    .child(header)
-                    .child(
+                    .flex_1()
+                    .min_w_0()
+                    .child(crate::i18n::label("replays.insights.player")),
+            )
+            .child(
+                number(80.)
+                    .truncate()
+                    .child(crate::i18n::label("replays.detail.avgRating")),
+            )
+            .child(
+                number(commands_width)
+                    .truncate()
+                    .child(crate::i18n::label("replays.insights.commands")),
+            )
+            .child(
+                number(90.)
+                    .truncate()
+                    .child(crate::i18n::label("replays.insights.perMinute")),
+            )
+            .when(has_last, |header| {
+                header.child(
+                    number(90.)
+                        .truncate()
+                        .child(crate::i18n::label("replays.insights.lastAction")),
+                )
+            });
+
+        let mut rows: Vec<AnyElement> = Vec::new();
+        for group in &groups {
+            if let Some(title) = &group.title {
+                rows.push(
+                    div()
+                        .flex()
+                        .flex_none()
+                        .items_center()
+                        .justify_between()
+                        .px(px(14.))
+                        .py(px(6.))
+                        .bg(colors.surface_raised)
+                        .border_b_1()
+                        .border_color(colors.border.opacity(0.5))
+                        .text_size(px(12.))
+                        .child(div().font_weight(FontWeight::SEMIBOLD).child(title.clone()))
+                        .child(div().text_color(colors.muted).child(t_count(
+                            "replays.detail.playerCount",
+                            group.players.len() as i64,
+                        )))
+                        .into_any_element(),
+                );
+            }
+            for player in &group.players {
+                let share = if busiest > 0 {
+                    (player.commands as f32 / busiest as f32).clamp(0.0, 1.0)
+                } else {
+                    0.0
+                };
+                let missing = || t("common.notAvailable");
+                let bar = bars.then(|| {
+                    div()
+                        .flex_1()
+                        .h(px(6.))
+                        .rounded(px(3.))
+                        .bg(colors.surface_raised)
+                        .overflow_hidden()
+                        .child(
+                            div()
+                                .h_full()
+                                .w(relative(share))
+                                .min_w(px(2.))
+                                .rounded(px(3.))
+                                .bg(player.color.unwrap_or(colors.accent)),
+                        )
+                });
+                rows.push(
+                    table_row(("replay-player-row", rows.len()), colors)
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .flex()
+                                .items_center()
+                                .gap(px(8.))
+                                .children(player.color.map(|color| player_dot(color, colors)))
+                                .child(
+                                    div()
+                                        .size(px(16.))
+                                        .flex_none()
+                                        .flex()
+                                        .items_center()
+                                        .justify_center()
+                                        .children(
+                                            player
+                                                .faction
+                                                .and_then(|id| faction_icon(id, px(16.), cx)),
+                                        ),
+                                )
+                                .child(
+                                    div()
+                                        .min_w_0()
+                                        .truncate()
+                                        .font_weight(FontWeight::MEDIUM)
+                                        .child(player.name.clone()),
+                                )
+                                .when(!player.country.is_empty(), |name| {
+                                    name.child(
+                                        div()
+                                            .flex_none()
+                                            .text_size(px(11.))
+                                            .text_color(colors.muted)
+                                            .child(player.country.to_uppercase()),
+                                    )
+                                }),
+                        )
+                        .child(
+                            number(80.)
+                                .child(player.rating.map_or_else(missing, |r| r.to_string())),
+                        )
+                        .child(
+                            div()
+                                .w(px(commands_width))
+                                .flex_none()
+                                .flex()
+                                .items_center()
+                                .justify_end()
+                                .gap(px(10.))
+                                .children(bar)
+                                .child(number(56.).child(format::number(player.commands as i64))),
+                        )
+                        .child(
+                            number(90.)
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .child(player.per_minute.map_or_else(missing, format::decimal)),
+                        )
+                        .when(has_last, |row| {
+                            row.child(
+                                number(90.)
+                                    .text_color(colors.muted)
+                                    .child(player.last_tick.map_or_else(missing, format_game_time)),
+                            )
+                        })
+                        .into_any_element(),
+                );
+            }
+        }
+
+        tab_pane(
+            title,
+            None,
+            div()
+                .flex()
+                .flex_col()
+                .flex_1()
+                .min_h_0()
+                .gap(colors.space(3))
+                .child(info_note("info", t("replays.insights.explainer"), cx))
+                .child(
+                    table_card(false, cx).child(header).child(
                         div()
                             .id("replay-players-scroll")
                             .min_h_0()
@@ -1245,170 +1334,9 @@ impl ReplayInsightsDialog {
                             .flex_col()
                             .children(rows),
                     ),
-            )
-            .into_any_element()
-    }
-
-    fn render_activity_fallback_pane(&self, details: &ReplayDetails, cx: &App) -> AnyElement {
-        let colors = tokens(cx);
-        let rows = activity_rows(&details.command_stats, &self.teams, details.sim_seconds);
-        if rows.is_empty() {
-            return div()
-                .py(colors.space(4))
-                .text_color(colors.muted)
-                .child(crate::i18n::label("replays.insights.noActivity"))
-                .into_any_element();
-        }
-        let busiest = rows.iter().map(|r| r.commands).max().unwrap_or(0);
-
-        let header = div()
-            .flex()
-            .items_center()
-            .gap(colors.space(2))
-            .px(colors.space(2))
-            .py(px(6.))
-            .bg(colors.surface_hover)
-            .border_b_1()
-            .border_color(colors.border)
-            .text_size(px(12.))
-            .font_weight(FontWeight::SEMIBOLD)
-            .text_color(colors.muted)
-            .child(
-                div()
-                    .flex_1()
-                    .child(crate::i18n::label("replays.insights.player")),
-            )
-            .child(
-                div()
-                    .w(px(84.))
-                    .child(crate::i18n::label("replays.detail.avgRating")),
-            )
-            .child(
-                div()
-                    .w(px(90.))
-                    .child(crate::i18n::label("replays.insights.commands")),
-            )
-            .child(
-                div()
-                    .w(px(140.))
-                    .child(crate::i18n::label("replays.insights.perMinute")),
-            );
-
-        let items = rows.into_iter().enumerate().map(|(ix, row)| {
-            let show_faction = row.team.is_some_and(|team| !is_observer_team(team));
-            let rating_text = row
-                .rating
-                .map_or_else(|| t("common.notAvailable"), |r| r.to_string());
-            let rate_text = row
-                .per_minute
-                .map_or_else(|| t("common.notAvailable"), format::decimal);
-            let bar_share = if busiest > 0 {
-                (row.commands as f32 / busiest as f32).clamp(0.0, 1.0)
-            } else {
-                0.0
-            };
-            div()
-                .id(("replay-act-row", ix))
-                .flex()
-                .items_center()
-                .gap(colors.space(2))
-                .px(colors.space(2))
-                .py(px(6.))
-                .border_b_1()
-                .border_color(colors.border)
-                .hover(|style| style.bg(colors.surface_hover))
-                .text_size(px(12.))
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .flex()
-                        .items_center()
-                        .gap(px(6.))
-                        .child(
-                            div()
-                                .size(px(14.))
-                                .flex_none()
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .children(
-                                    show_faction
-                                        .then_some(row.faction)
-                                        .flatten()
-                                        .and_then(|f| faction_icon(f, px(14.), cx)),
-                                ),
-                        )
-                        .child(div().truncate().child(row.player)),
-                )
-                .child(div().w(px(84.)).child(rating_text))
-                .child(div().w(px(90.)).child(row.commands.to_string()))
-                .child(
-                    div()
-                        .w(px(140.))
-                        .flex()
-                        .flex_col()
-                        .gap(px(3.))
-                        .child(div().font_weight(FontWeight::SEMIBOLD).child(rate_text))
-                        .child(
-                            div()
-                                .h(px(3.))
-                                .w(relative(bar_share))
-                                .min_w(px(2.))
-                                .rounded(px(999.))
-                                .bg(colors.accent.opacity(0.55)),
-                        ),
-                )
-        });
-
-        div()
-            .flex()
-            .flex_col()
-            .flex_1()
-            .min_h_0()
-            .gap(colors.space(2))
-            .child(
-                div()
-                    .flex()
-                    .items_start()
-                    .gap(px(6.))
-                    .text_size(px(12.))
-                    .text_color(colors.muted)
-                    .child(
-                        div()
-                            .pt(px(2.))
-                            .flex_none()
-                            .child(icon("info").size(px(13.))),
-                    )
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .child(crate::i18n::label("replays.insights.explainer")),
-                    ),
-            )
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .min_h_0()
-                    .bg(colors.surface)
-                    .border_1()
-                    .border_color(colors.border)
-                    .rounded(colors.radius("md"))
-                    .overflow_hidden()
-                    .child(header)
-                    .child(
-                        div()
-                            .id("replay-activity-fallback-scroll")
-                            .min_h_0()
-                            .overflow_y_scrollbar()
-                            .flex()
-                            .flex_col()
-                            .children(items),
-                    ),
-            )
-            .into_any_element()
+                ),
+            cx,
+        )
     }
 
     fn render_events_pane(
@@ -1436,11 +1364,12 @@ impl ReplayInsightsDialog {
         }
         let pane = self.events_pane.as_mut().expect("set above");
         if pane.timeline.is_empty() {
-            return div()
-                .py(colors.space(4))
-                .text_color(colors.muted)
-                .child(crate::i18n::label("replays.insights.noEvents"))
-                .into_any_element();
+            return tab_pane(
+                t("replays.insights.events"),
+                None,
+                empty_state("flag", t("replays.insights.noEvents"), cx),
+                cx,
+            );
         }
         let filter = (self.event_players.clone(), self.event_kinds.clone());
         if pane.filter.as_ref() != Some(&filter) {
@@ -1535,26 +1464,26 @@ impl ReplayInsightsDialog {
             .child(kinds_filter)
             .child(teams_toggle);
 
-        let header = div()
-            .flex()
-            .items_center()
-            .gap(colors.space(2))
-            .px(colors.space(2))
-            .py(px(6.))
-            .bg(colors.surface_hover)
-            .border_b_1()
-            .border_color(colors.border)
-            .text_size(px(12.))
-            .font_weight(FontWeight::SEMIBOLD)
-            .text_color(colors.muted)
+        if rows.is_empty() {
+            return tab_pane(
+                t("replays.insights.events"),
+                Some(toolbar.into_any_element()),
+                empty_state("filter", t("replays.events.empty"), cx),
+                cx,
+            );
+        }
+
+        let header = table_head(&colors)
             .child(
                 div()
-                    .w(px(72.))
+                    .w(px(64.))
+                    .flex_none()
                     .child(crate::i18n::label("replays.detail.chatTime")),
             )
             .child(
                 div()
-                    .w(px(180.))
+                    .w(px(190.))
+                    .flex_none()
                     .child(crate::i18n::label("replays.insights.player")),
             )
             .child(
@@ -1562,18 +1491,7 @@ impl ReplayInsightsDialog {
                     .flex_1()
                     .child(crate::i18n::label("replays.insights.event")),
             );
-
-        let has_rows = !rows.is_empty();
-        let body = if !has_rows {
-            div()
-                .p(colors.space(4))
-                .flex()
-                .justify_center()
-                .text_size(px(12.))
-                .text_color(colors.muted)
-                .child(crate::i18n::label("replays.events.empty"))
-                .into_any_element()
-        } else {
+        let body = {
             let colors = colors.clone();
             let game_path = game_path.to_owned();
             let show_teams = self.event_show_teams;
@@ -1640,21 +1558,11 @@ impl ReplayInsightsDialog {
                         })
                         .flatten();
 
-                    div()
-                        .id(("replay-event-row", ix))
-                        .w_full()
-                        .flex()
-                        .items_center()
-                        .gap(colors.space(2))
-                        .px(colors.space(2))
-                        .py(px(5.))
-                        .border_b_1()
-                        .border_color(colors.border)
-                        .hover(|style| style.bg(colors.surface_hover))
-                        .text_size(px(12.))
+                    table_row(("replay-event-row", ix), &colors)
+                        .py(px(6.))
                         .child(
                             div()
-                                .w(px(72.))
+                                .w(px(64.))
                                 .flex_none()
                                 .text_color(colors.muted)
                                 .font_family(colors.mono_font_family.clone())
@@ -1662,21 +1570,15 @@ impl ReplayInsightsDialog {
                         )
                         .child(
                             div()
-                                .w(px(180.))
+                                .w(px(190.))
                                 .flex_none()
                                 .flex()
                                 .items_center()
                                 .gap(px(6.))
                                 .min_w_0()
-                                .children(army.map(|a| {
-                                    div()
-                                        .size(px(10.))
-                                        .flex_none()
-                                        .rounded(px(2.))
-                                        .bg(player_color_hsla(a.color))
-                                        .border_1()
-                                        .border_color(colors.border_strong)
-                                }))
+                                .children(
+                                    army.map(|a| player_dot(player_color_hsla(a.color), &colors)),
+                                )
                                 .child(
                                     div()
                                         .truncate()
@@ -1724,111 +1626,252 @@ impl ReplayInsightsDialog {
             .into_any_element()
         };
 
-        div()
-            .flex()
-            .flex_col()
-            .flex_1()
-            .min_h_0()
-            .gap(colors.space(2))
-            .child(toolbar)
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    // A virtual list has no height of its own: without the
-                    // rest of the pane it collapses and shows no row.
-                    .when(has_rows, |table| table.flex_1())
-                    .min_h_0()
-                    .bg(colors.surface)
-                    .border_1()
-                    .border_color(colors.border)
-                    .rounded(colors.radius("md"))
-                    .overflow_hidden()
-                    .child(header)
-                    .child(body),
-            )
-            .into_any_element()
+        tab_pane(
+            t("replays.insights.events"),
+            Some(toolbar.into_any_element()),
+            table_card(true, cx).child(header).child(body),
+            cx,
+        )
     }
 
     fn render_mods_pane(&self, sim_mods: &[String], cx: &mut Context<Self>) -> AnyElement {
         let colors = tokens(cx).clone();
-        div()
-            .flex()
-            .flex_wrap()
-            .gap(colors.space(2))
-            .children(sim_mods.iter().enumerate().map(|(ix, mod_name)| {
+        let mods = div().flex().flex_wrap().gap(colors.space(2)).children(
+            sim_mods.iter().enumerate().map(|(ix, mod_name)| {
                 let name = mod_name.clone();
-                let label = mod_name.clone();
                 let tooltip = t_args("lobby.details.openModInVault", &[("mod", mod_name)]);
-                // `.surface-chip.replay-sim-mod`: a pill on the raised ground.
                 crate::controls::button(("replay-sim-mod", ix))
                     .ghost()
-                    .h(px(28.))
-                    .px(px(7.))
+                    .h(px(40.))
+                    .px(px(14.))
                     .border_1()
-                    .border_color(colors.border_strong)
-                    .rounded(colors.radius("pill"))
-                    .bg(colors.surface_raised)
-                    .text_color(colors.muted)
-                    .label(label)
+                    .border_color(colors.border)
+                    .rounded(colors.radius("md"))
+                    .bg(colors.surface)
+                    .icon(icon("mods").size(px(15.)).text_color(colors.muted))
+                    .label(mod_name.clone())
                     .tooltip(tooltip)
                     .on_click(cx.listener(move |dialog, _, window, cx| {
                         dialog.open_mod_in_vault(name.clone(), window, cx);
                     }))
-            }))
-            .into_any_element()
+            }),
+        );
+        tab_pane(t("replays.detail.simMods"), None, mods, cx)
+    }
+
+    /// The map, the game's title and its facts, over the navigation.
+    fn render_header(&mut self, analysis: Option<&ReplayAnalysis>, cx: &mut Context<Self>) -> Div {
+        let colors = tokens(cx).clone();
+        let preview = self
+            .core
+            .read(cx)
+            .read(|state| self.target.preview_data(state, &self.maps));
+        let map_label = preview.label.clone();
+        let art = preview.image(&mut self.art, &self.core, &self.maps, false, cx);
+
+        let length = match analysis {
+            Some(analysis) if analysis.ticks > 0 => Some(format_game_time(analysis.ticks)),
+            _ => self.target.length().map(super::format_duration),
+        };
+        let players = self.target.player_count();
+        let facts = [
+            (!map_label.is_empty() && map_label != self.title).then_some(("maps", map_label)),
+            length.map(|length| ("clock", length)),
+            (players > 0).then(|| {
+                (
+                    "users",
+                    t_count("replays.detail.playerCount", i64::from(players)),
+                )
+            }),
+            self.target.rating().map(|rating| {
+                (
+                    "trophy",
+                    format!("{}: {rating}", t("replays.detail.avgRating")),
+                )
+            }),
+            self.target
+                .timestamp()
+                .map(|started| ("calendar", crate::datetime::short_date_time(started))),
+        ];
+
+        div()
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap(px(14.))
+            .h(px(layout::HEADER_HEIGHT))
+            .pl(px(16.))
+            // Clear of the close button in the corner.
+            .pr(px(48.))
+            .border_b_1()
+            .border_color(colors.border)
+            .child(
+                div()
+                    .size(px(56.))
+                    .flex_none()
+                    .rounded(colors.radius("md"))
+                    .overflow_hidden()
+                    .bg(colors.surface_raised)
+                    .child(art),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .flex_1()
+                    .min_w_0()
+                    .gap(px(6.))
+                    .child(
+                        div()
+                            .id("replay-insights-title")
+                            .role(Role::Heading)
+                            .text_size(px(18.))
+                            .line_height(px(24.))
+                            .font_weight(FontWeight::BOLD)
+                            .truncate()
+                            .child(self.title.clone()),
+                    )
+                    .child(
+                        // One line: what does not fit is cut off at the end.
+                        div()
+                            .flex()
+                            .h(px(18.))
+                            .overflow_hidden()
+                            .items_center()
+                            .gap(px(16.))
+                            .text_size(px(12.))
+                            .text_color(colors.muted)
+                            .children(facts.into_iter().flatten().map(|(name, text)| {
+                                div()
+                                    .flex()
+                                    .flex_none()
+                                    .items_center()
+                                    .gap(px(6.))
+                                    .whitespace_nowrap()
+                                    .child(icon(name).size(px(13.)).flex_none())
+                                    .child(text)
+                            })),
+                    ),
+            )
+    }
+
+    /// The tabs as a column on the left, in three groups. Narrow windows show
+    /// the icons only, with the names as tooltips.
+    fn render_rail(
+        &self,
+        tabs: Vec<(InsightTab, String, Option<usize>)>,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let colors = tokens(cx).clone();
+        let compact = layout::rail_is_compact(window);
+        let order: Vec<InsightTab> = tabs.iter().map(|(id, _, _)| *id).collect();
+        let mut rail = div()
+            .id("replay-insights-tabs")
+            .role(Role::TabList)
+            .aria_label(crate::i18n::label("replays.insights.tabsAria"))
+            .flex()
+            .flex_col()
+            .flex_none()
+            .w(px(layout::rail_width(window)))
+            .p(px(8.))
+            .gap(px(2.))
+            .overflow_y_scroll()
+            .bg(colors.sidebar)
+            .border_r_1()
+            .border_color(colors.border)
+            .rounded_bl(colors.radius("xl"));
+        for (index, (id, label, count)) in tabs.into_iter().enumerate() {
+            if index > 0 && order[index - 1].group() != id.group() {
+                rail = rail.child(
+                    div()
+                        .flex_none()
+                        .h(px(1.))
+                        .mx(px(8.))
+                        .my(px(6.))
+                        .bg(colors.border),
+                );
+            }
+            let active = self.tab == id;
+            let name = match count {
+                Some(count) => format!("{label} ({count})"),
+                None => label.clone(),
+            };
+            let order = order.clone();
+            let (text, hover) = (colors.text, colors.surface_hover);
+            let tooltip = name.clone();
+            rail = rail.child(
+                div()
+                    .id(("insights-tab", id as usize))
+                    .role(Role::Tab)
+                    .aria_label(name)
+                    .aria_selected(active)
+                    .track_focus(&self.tab_focus[id as usize].clone().tab_stop(active))
+                    .flex()
+                    .flex_none()
+                    .items_center()
+                    .h(px(36.))
+                    .gap(px(10.))
+                    .rounded(colors.radius("md"))
+                    .map(|tab| {
+                        if compact {
+                            tab.justify_center().tooltip(move |window, cx| {
+                                gpui_kit::component::tooltip::Tooltip::new(tooltip.clone())
+                                    .build(window, cx)
+                            })
+                        } else {
+                            tab.px(px(10.))
+                        }
+                    })
+                    .text_size(px(13.))
+                    .text_color(if active { text } else { colors.muted })
+                    .when(active, |tab| {
+                        tab.bg(colors.surface_raised)
+                            .font_weight(FontWeight::SEMIBOLD)
+                    })
+                    .hover(move |style| style.bg(hover).text_color(text))
+                    .focus_visible(move |style| style.bg(hover).text_color(text))
+                    .cursor_pointer()
+                    .on_click(cx.listener(move |dialog, _, _, cx| dialog.select_tab(id, cx)))
+                    .on_key_down(
+                        cx.listener(move |dialog, event: &KeyDownEvent, window, cx| {
+                            let Some(next) = column_key_target(event, index, order.len()) else {
+                                return;
+                            };
+                            let next = order[next];
+                            dialog.tab_focus[next as usize].focus(window, cx);
+                            dialog.select_tab(next, cx);
+                            cx.stop_propagation();
+                        }),
+                    )
+                    .child(icon(id.icon()).size(px(16.)).flex_none())
+                    .when(!compact, |tab| {
+                        tab.child(div().flex_1().min_w_0().truncate().child(label))
+                            .children(count.map(|count| {
+                                div()
+                                    .flex_none()
+                                    .text_size(px(11.))
+                                    .font_weight(FontWeight::NORMAL)
+                                    .text_color(colors.muted)
+                                    .child(format::number(count as i64))
+                            }))
+                    }),
+            );
+        }
+        rail
     }
 }
 
-/// A tab of the web's `.section-tabs`: 42 px, 14 px sides, 13 px at weight
-/// 550, a 2 px underline under the open one. The caller adds the label, the
-/// click and the arrow keys.
-pub(super) fn section_tab(
-    id: impl Into<ElementId>,
-    name: String,
-    active: bool,
-    focus: &FocusHandle,
-    colors: &Tokens,
-) -> Stateful<Div> {
-    let (text, muted, hover) = (colors.text, colors.muted, colors.surface_hover);
-    div()
-        .id(id)
-        .role(Role::Tab)
-        .aria_label(name)
-        .aria_selected(active)
-        .track_focus(&focus.clone().tab_stop(active))
-        .flex()
-        .flex_none()
-        .items_center()
-        .gap(px(8.))
-        .px(px(14.))
-        .h(px(42.))
-        .mb(px(-1.))
-        .text_size(px(13.))
-        .font_weight(FontWeight(550.))
-        .border_b_2()
-        .border_color(if active { text } else { text.opacity(0.) })
-        .text_color(if active { text } else { muted })
-        .hover(move |style| style.text_color(text))
-        .focus_visible(move |style| style.bg(hover).text_color(text))
-        .cursor_pointer()
-}
-
-/// `.section-tab-count`: the count beside a tab's label.
-fn count_chip(count: usize, colors: &Tokens) -> Div {
-    div()
-        .flex()
-        .items_center()
-        .justify_center()
-        .min_w(px(20.))
-        .h(px(18.))
-        .px(px(5.))
-        .rounded(px((f32::from(colors.radius("sm")) - 2.).max(0.)))
-        .bg(colors.surface_raised)
-        .text_size(px(11.))
-        .font_weight(FontWeight(550.))
-        .text_color(colors.muted)
-        .child(count.to_string())
+/// The keys of a tab strip, with Up and Down for a strip that stands upright.
+fn column_key_target(event: &KeyDownEvent, index: usize, count: usize) -> Option<usize> {
+    if count > 0 && !event.keystroke.modifiers.modified() {
+        match event.keystroke.key.as_str() {
+            "up" => return Some((index + count - 1) % count),
+            "down" => return Some((index + 1) % count),
+            _ => {}
+        }
+    }
+    tab_key_target(event, index, count)
 }
 
 impl Render for ReplayInsightsDialog {
@@ -1878,6 +1921,15 @@ impl Render for ReplayInsightsDialog {
                 opt_count,
             ),
             (InsightTab::Chat, t("replays.detail.chat"), chat_count),
+        ];
+        if !sim_mods.is_empty() {
+            tabs.push((
+                InsightTab::Mods,
+                t("replays.detail.simMods"),
+                Some(sim_mods.len()),
+            ));
+        }
+        tabs.extend([
             (
                 InsightTab::Players,
                 t("replays.insights.activity"),
@@ -1896,84 +1948,34 @@ impl Render for ReplayInsightsDialog {
                 t("replays.insights.gameStats"),
                 stats_count,
             ),
-        ];
-        if !sim_mods.is_empty() {
-            tabs.push((
-                InsightTab::Mods,
-                t("replays.detail.simMods"),
-                Some(sim_mods.len()),
-            ));
-        }
-
-        // The web's `.section-tabs`: 42 px tabs with a 2 px underline on the
-        // open one and the count in a chip beside the label, on a 1 px rule.
-        let tab_ids: Vec<InsightTab> = tabs.iter().map(|(id, _, _)| *id).collect();
-        let tab_bar = div()
-            .id("replay-insights-tabs")
-            .role(Role::TabList)
-            .aria_label(crate::i18n::label("replays.insights.tabsAria"))
-            .flex()
-            .flex_none()
-            .gap(px(4.))
-            .overflow_x_hidden()
-            .border_b_1()
-            .border_color(colors.border)
-            .children(
-                tabs.into_iter()
-                    .enumerate()
-                    .map(|(index, (id, label, count))| {
-                        let active = self.tab == id;
-                        let focus = self.tab_focus[index.min(self.tab_focus.len() - 1)].clone();
-                        let next_focus = self.tab_focus.clone();
-                        let ids = tab_ids.clone();
-                        let name = match count {
-                            Some(n) => format!("{label} ({n})"),
-                            None => label.clone(),
-                        };
-                        section_tab(("insights-tab", id as usize), name, active, &focus, &colors)
-                            .on_click(
-                                cx.listener(move |dialog, _, _, cx| dialog.select_tab(id, cx)),
-                            )
-                            .on_key_down(cx.listener(
-                                move |dialog, event: &KeyDownEvent, window, cx| {
-                                    let Some(next) = tab_key_target(event, index, ids.len()) else {
-                                        return;
-                                    };
-                                    if let Some(handle) = next_focus.get(next) {
-                                        handle.focus(window, cx);
-                                    }
-                                    dialog.select_tab(ids[next], cx);
-                                    cx.stop_propagation();
-                                },
-                            ))
-                            .child(label)
-                            .children(count.map(|n| count_chip(n, &colors)))
-                    }),
-            );
+        ]);
+        let header = self.render_header(analysis.as_deref(), cx);
+        let rail = self.render_rail(tabs, window, cx);
+        let width = layout::content_width(window);
 
         let desync_notice = analysis.as_ref().and_then(|a| a.desync_tick).map(|tick| {
-            // `.status-notice.is-info`, 12 px clear above and below.
             div()
                 .flex()
                 .flex_none()
                 .items_center()
-                .gap(px(12.))
-                .min_h(px(40.))
-                .my(px(12.))
-                .py(px(8.))
-                .pl(px(12.))
-                .pr(px(8.))
-                .bg(colors.surface)
+                .gap(px(10.))
+                .px(px(14.))
+                .py(px(10.))
+                .bg(colors.warn.opacity(0.1))
                 .border_1()
-                .border_color(colors.border)
-                .rounded(colors.radius("md"))
+                .border_color(colors.warn.opacity(0.35))
+                .rounded(colors.radius("lg"))
                 .text_size(px(13.))
-                .text_color(colors.muted)
-                .child(icon("info").size(px(15.)).flex_none())
-                .child(t_args(
+                .child(
+                    icon("alert")
+                        .size(px(16.))
+                        .flex_none()
+                        .text_color(colors.color("warn-text")),
+                )
+                .child(div().flex_1().min_w_0().child(t_args(
                     "replays.insights.desynced",
                     &[("time", &format_game_time(tick))],
-                ))
+                )))
         });
 
         let waiting_analysis = self.tab.needs_analysis() && analysis.is_none();
@@ -2007,14 +2009,18 @@ impl Render for ReplayInsightsDialog {
             }
         } else {
             match self.tab {
-                InsightTab::Options => self.render_options_pane(details.as_ref().unwrap(), cx),
+                InsightTab::Options => {
+                    self.render_options_pane(details.as_ref().unwrap(), width, cx)
+                }
                 InsightTab::Chat => {
                     let details = details.clone().unwrap();
-                    self.render_chat_pane(&details, cx)
+                    self.render_chat_pane(&details, analysis.as_ref(), cx)
                 }
                 InsightTab::Players => match &analysis {
-                    Some(analysis) => self.render_players_pane(analysis, cx),
-                    None => self.render_activity_fallback_pane(details.as_ref().unwrap(), cx),
+                    Some(analysis) => self.render_players_pane(analysis, width, cx),
+                    None => {
+                        self.render_activity_fallback_pane(details.as_ref().unwrap(), width, cx)
+                    }
                 },
                 InsightTab::BuildOrder => {
                     let analysis = analysis.as_ref().unwrap();
@@ -2026,8 +2032,12 @@ impl Render for ReplayInsightsDialog {
                 }
                 InsightTab::Graph => {
                     let analysis = analysis.as_ref().unwrap();
+                    // The rest of the pane under the title, over the legend
+                    // and the readout.
+                    let height = (layout::content_height(window) - 320.).clamp(264., 520.);
                     self.activity_chart.render(
                         analysis,
+                        height,
                         false,
                         self.enlarged == Some(EnlargedChart::Activity),
                         cx,
@@ -2039,7 +2049,7 @@ impl Render for ReplayInsightsDialog {
                 }
                 InsightTab::Stats => {
                     let analysis = analysis.as_ref().unwrap();
-                    self.render_game_stats(&analysis.stats, cx)
+                    self.render_game_stats(&analysis.stats, width, cx)
                 }
                 InsightTab::Mods => self.render_mods_pane(sim_mods, cx),
             }
@@ -2053,92 +2063,74 @@ impl Render for ReplayInsightsDialog {
                 | InsightTab::Stats
                 | InsightTab::Mods
         );
-        // The panel is `92vh` tall with 16 px inside and a 1 px border; the
-        // tab's contents scroll, never the panel.
-        let dialog_height = (f32::from(window.viewport_size().height) * 0.92 - 34.).max(320.);
 
+        // The tab's contents scroll, never the panel.
         div()
             .id("replay-insights-dialog")
             .aria_label(t_args("replays.insights.aria", &[("name", &self.title)]))
-            .h(px(dialog_height))
+            .h(px(layout::dialog_height(window)))
             .flex()
             .flex_col()
             .min_w_0()
+            .child(header)
             .child(
-                // `.replay-insights-head`: the kicker over the game's title,
-                // clear of the close button in the corner.
-                div()
-                    .flex()
-                    .flex_col()
-                    .flex_none()
-                    .gap(px(2.))
-                    .min_w_0()
-                    .pr(px(28.))
-                    .mb(px(12.))
-                    .child(
-                        div()
-                            .text_size(px(11.))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(colors.muted)
-                            .child(t("replays.insights.kicker").to_uppercase()),
-                    )
-                    .child(
-                        div()
-                            .id("replay-insights-title")
-                            .role(Role::Heading)
-                            .text_size(px(17.))
-                            .font_weight(FontWeight::BOLD)
-                            .line_height(px(24.65))
-                            .truncate()
-                            .child(self.title.clone()),
-                    ),
-            )
-            .child(tab_bar)
-            .child(
-                // `.replay-insights-body`: 12 px under the tabs, 8 px apart.
-                div()
-                    .flex()
-                    .flex_col()
-                    .flex_1()
-                    .min_h_0()
-                    .pt(px(12.))
-                    .gap(px(8.))
-                    .children(desync_notice)
-                    .child(if scrollable_tab {
-                        crate::scrollbars::panel(
+                div().flex().flex_1().min_h_0().child(rail).child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .flex_1()
+                        .min_w_0()
+                        .min_h_0()
+                        .p(px(layout::CONTENT_PADDING))
+                        .gap(colors.space(3))
+                        .children(desync_notice)
+                        .child(if scrollable_tab {
+                            crate::scrollbars::panel(
+                                div()
+                                    .id("replay-insights-scroll")
+                                    .track_scroll(&self.scroll_handle)
+                                    .flex_1()
+                                    .min_h_0()
+                                    .overflow_y_scroll()
+                                    .restrict_scroll_to_axis()
+                                    .on_scroll(cx.listener(
+                                        |this, event: &ScrollEvent, window, cx| {
+                                            if !event
+                                                .delta
+                                                .pixel_delta(window.line_height())
+                                                .y
+                                                .is_zero()
+                                                && (this.build_order.hovered_node.is_some()
+                                                    || this.build_order.hovered_lane.is_some())
+                                            {
+                                                this.build_order.hovered_node = None;
+                                                this.build_order.hovered_lane = None;
+                                                cx.notify();
+                                            }
+                                        },
+                                    ))
+                                    .pr(colors.space(1))
+                                    .child(body_content),
+                                Some(&self.scroll_handle),
+                            )
+                            .into_any_element()
+                        } else {
                             div()
-                                .id("replay-insights-scroll")
-                                .track_scroll(&self.scroll_handle)
                                 .flex_1()
                                 .min_h_0()
-                                .overflow_y_scroll()
-                                .restrict_scroll_to_axis()
-                                .on_scroll(cx.listener(|this, event: &ScrollEvent, window, cx| {
-                                    if !event.delta.pixel_delta(window.line_height()).y.is_zero()
-                                        && (this.build_order.hovered_node.is_some()
-                                            || this.build_order.hovered_lane.is_some())
-                                    {
-                                        this.build_order.hovered_node = None;
-                                        this.build_order.hovered_lane = None;
-                                        cx.notify();
-                                    }
-                                }))
-                                .pr(colors.space(1))
-                                .child(body_content),
-                            Some(&self.scroll_handle),
-                        )
-                        .into_any_element()
-                    } else {
-                        div()
-                            .flex_1()
-                            .min_h_0()
-                            .flex()
-                            .flex_col()
-                            .child(body_content)
-                            .into_any_element()
-                    }),
+                                .flex()
+                                .flex_col()
+                                .child(body_content)
+                                .into_any_element()
+                        }),
+                ),
             )
     }
+}
+
+/// The width of the dialog that shows one chart at full size.
+fn enlarged_width(window: &Window) -> f32 {
+    (f32::from(window.viewport_size().width) - 48.).clamp(640., 1560.)
 }
 
 struct EnlargedChartView {
@@ -2167,7 +2159,9 @@ impl Render for EnlargedChartView {
                     .into_any_element();
             };
             match &chart {
-                EnlargedChart::Activity => dialog.activity_chart.render(&analysis, true, false, cx),
+                EnlargedChart::Activity => dialog
+                    .activity_chart
+                    .render(&analysis, 420., true, false, cx),
                 EnlargedChart::Heatmap => dialog.render_heatmap(&analysis, true, window, cx),
                 EnlargedChart::Stats(id) => match find_chart_by_id(id, &analysis.stats) {
                     Some(spec) => dialog.render_bar_chart(&spec, true, cx),
@@ -2210,7 +2204,7 @@ pub(super) fn chart_frame(
                 .flex_1()
                 .min_w_0()
                 .font_weight(FontWeight::SEMIBOLD)
-                .text_size(px(13.))
+                .text_size(px(14.))
                 .truncate()
                 .child(title),
         )
@@ -2234,14 +2228,13 @@ pub(super) fn chart_frame(
     div()
         .flex()
         .flex_col()
-        .gap(colors.space(2))
-        .pt(colors.space(2))
-        .px(colors.space(3))
-        .pb(colors.space(3))
+        .min_w_0()
+        .gap(colors.space(3))
+        .p(colors.space(4))
         .bg(colors.surface)
         .border_1()
         .border_color(colors.border)
-        .rounded(colors.radius("md"))
+        .rounded(colors.radius("lg"))
         .child(header)
         .child(if away {
             div()
