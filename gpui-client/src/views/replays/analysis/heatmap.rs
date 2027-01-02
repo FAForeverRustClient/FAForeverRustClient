@@ -473,13 +473,13 @@ impl ReplayInsightsDialog {
 
         // The map beside its controls where both fit, over them otherwise.
         let width = if zoomed {
-            super::enlarged_width(window) - 52.
+            super::enlarged_width(window) - super::ENLARGED_PADDING
         } else {
             content_width(window) - 4.
         };
         let beside = width >= 720.;
         // The frame's padding, border and title around the map.
-        let frame_width = 34.;
+        let frame_width = super::CHART_FRAME;
         let widest = if beside {
             width - CONTROLS_WIDTH - 12. - frame_width
         } else {
@@ -487,10 +487,8 @@ impl ReplayInsightsDialog {
         };
         let tallest = if zoomed {
             super::enlarged_height(window) - frame_width - 50.
-        } else if beside {
-            content_height(window) - frame_width - 40.
         } else {
-            f32::from(window.viewport_size().height) - 460.
+            content_height(window) - frame_width - 40.
         };
         let square_size = tallest
             .clamp(240., if zoomed { 2000. } else { 760. })

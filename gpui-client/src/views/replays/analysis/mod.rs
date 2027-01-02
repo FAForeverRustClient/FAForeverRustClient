@@ -606,6 +606,7 @@ impl ReplayInsightsDialog {
                 let tooltip = t_args("lobby.details.openModInVault", &[("mod", mod_name)]);
                 crate::controls::button(("replay-sim-mod", ix))
                     .ghost()
+                    .max_w_full()
                     .h(px(40.))
                     .px(px(14.))
                     .border_1()
@@ -624,7 +625,13 @@ impl ReplayInsightsDialog {
     }
 
     /// The map, the game's title and its facts, over the navigation.
-    fn render_header(&mut self, analysis: Option<&ReplayAnalysis>, cx: &mut Context<Self>) -> Div {
+    fn render_header(
+        &mut self,
+        analysis: Option<&ReplayAnalysis>,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let height = layout::header_height(window);
         let colors = tokens(cx).clone();
         let preview = self
             .core
@@ -663,7 +670,7 @@ impl ReplayInsightsDialog {
             .flex_none()
             .items_center()
             .gap(px(14.))
-            .h(px(layout::HEADER_HEIGHT))
+            .h(px(height))
             .pl(px(16.))
             // Clear of the close button in the corner.
             .pr(px(48.))
@@ -671,7 +678,7 @@ impl ReplayInsightsDialog {
             .border_color(colors.border)
             .child(
                 div()
-                    .size(px(56.))
+                    .size(px(height - 24.).min(px(56.)))
                     .flex_none()
                     .rounded(colors.radius("md"))
                     .overflow_hidden()
@@ -684,7 +691,7 @@ impl ReplayInsightsDialog {
                     .flex_col()
                     .flex_1()
                     .min_w_0()
-                    .gap(px(6.))
+                    .gap(px(if height < 80. { 2. } else { 6. }))
                     .child(
                         div()
                             .id("replay-insights-title")
@@ -696,24 +703,26 @@ impl ReplayInsightsDialog {
                             .child(self.title.clone()),
                     )
                     .child(
-                        // One line: what does not fit is cut off at the end.
+                        // One line: a fact that does not fit wraps out of sight
+                        // whole, so none is cut in the middle.
                         div()
                             .flex()
+                            .flex_wrap()
                             .h(px(18.))
                             .overflow_hidden()
-                            .items_center()
-                            .gap(px(16.))
+                            .gap_x(px(16.))
                             .text_size(px(12.))
                             .text_color(colors.muted)
                             .children(facts.into_iter().flatten().map(|(name, text)| {
                                 div()
                                     .flex()
                                     .flex_none()
+                                    .max_w_full()
+                                    .h(px(18.))
                                     .items_center()
                                     .gap(px(6.))
-                                    .whitespace_nowrap()
                                     .child(icon(name).size(px(13.)).flex_none())
-                                    .child(text)
+                                    .child(div().min_w_0().truncate().child(text))
                             })),
                     ),
             )
@@ -907,7 +916,7 @@ impl Render for ReplayInsightsDialog {
             (InsightTab::Heatmap, t("replays.insights.heatmap"), None),
             (InsightTab::Stats, t("replays.insights.gameStats"), None),
         ]);
-        let header = self.render_header(analysis.as_deref(), cx);
+        let header = self.render_header(analysis.as_deref(), window, cx);
         let rail = self.render_rail(tabs, window, cx);
         let width = layout::content_width(window);
 
@@ -978,12 +987,14 @@ impl Render for ReplayInsightsDialog {
                     self.render_chat_pane(&details, analysis.as_ref(), width, cx)
                 }
                 InsightTab::Players => match &analysis {
-                    Some(analysis) => self.render_players_pane(analysis, cx),
-                    None => self.render_activity_fallback_pane(details.as_ref().unwrap(), cx),
+                    Some(analysis) => self.render_players_pane(analysis, width, cx),
+                    None => {
+                        self.render_activity_fallback_pane(details.as_ref().unwrap(), width, cx)
+                    }
                 },
                 InsightTab::Events => {
                     let analysis = analysis.as_ref().unwrap();
-                    self.render_events_pane(analysis, &art.game_path, cx)
+                    self.render_events_pane(analysis, &art.game_path, width, cx)
                 }
                 InsightTab::Graph => {
                     let analysis = analysis.as_ref().unwrap();
@@ -991,7 +1002,7 @@ impl Render for ReplayInsightsDialog {
                     let height = (layout::content_height(window) * 0.36).clamp(200., 340.);
                     self.activity_chart.render(
                         analysis,
-                        height,
+                        (width - CHART_FRAME, height),
                         (false, self.enlarged == Some(EnlargedChart::Activity)),
                         &art,
                         cx,
@@ -1031,7 +1042,7 @@ impl Render for ReplayInsightsDialog {
                         .flex_1()
                         .min_w_0()
                         .min_h_0()
-                        .p(px(layout::CONTENT_PADDING))
+                        .p(px(layout::content_padding(window)))
                         .gap(colors.space(3))
                         .children(desync_notice)
                         .child(if scrollable_tab {
@@ -1062,6 +1073,11 @@ impl Render for ReplayInsightsDialog {
     }
 }
 
+/// Padding and border on both sides of a [`chart_frame`].
+const CHART_FRAME: f32 = 34.;
+/// The enlarged dialog's own, and the scrollbar beside the chart.
+const ENLARGED_PADDING: f32 = 52.;
+
 /// The width of the dialog that shows one chart at full size.
 fn enlarged_width(window: &Window) -> f32 {
     (f32::from(window.viewport_size().width) - 32.).max(320.)
@@ -1084,6 +1100,7 @@ impl Render for EnlargedChartView {
         let height = enlarged_height(window);
         // The plot less its frame and the players above it.
         let plot = (height - 110.).max(280.);
+        let plot_width = enlarged_width(window) - ENLARGED_PADDING - CHART_FRAME;
         let chart = self.chart.clone();
         let body = self.parent.update(cx, |dialog, cx| {
             #[cfg(test)]
@@ -1103,9 +1120,13 @@ impl Render for EnlargedChartView {
             match &chart {
                 EnlargedChart::Activity => {
                     let art = dialog.unit_art.clone();
-                    dialog
-                        .activity_chart
-                        .render(&analysis, plot, (true, false), &art, cx)
+                    dialog.activity_chart.render(
+                        &analysis,
+                        (plot_width, plot),
+                        (true, false),
+                        &art,
+                        cx,
+                    )
                 }
                 EnlargedChart::Heatmap => dialog.render_heatmap(&analysis, true, window, cx),
                 EnlargedChart::Stats(kind) => {

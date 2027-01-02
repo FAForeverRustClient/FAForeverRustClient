@@ -141,7 +141,8 @@ impl ReplayInsightsDialog {
         let lanes = pane.lanes.clone();
         let teams = pane.teams.clone();
         let player_colors = pane.colors.clone();
-        let side_by_side = lanes.len() as f32 * LANE_MIN_WIDTH <= width;
+        let gaps = lanes.len().saturating_sub(1) as f32 * 12.;
+        let side_by_side = lanes.len() as f32 * LANE_MIN_WIDTH + gaps <= width;
         let shown = lanes
             .iter()
             .position(|lane| Some(lane.id) == self.chat_lane)

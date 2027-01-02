@@ -22,6 +22,9 @@ use super::model::{
 use super::{multi_select_popover, ReplayInsightsDialog};
 
 const TIME_WIDTH: f32 = 76.;
+/// Narrower than this, two sides would cut most descriptions short, and the
+/// events follow each other in one column.
+const SIDES_FROM: f32 = 640.;
 
 /// The tab's rows, kept between frames: see
 /// [`ChatPane`](super::chat_pane::ChatPane).
@@ -31,8 +34,8 @@ pub(super) struct EventsPane {
     armies: Rc<HashMap<i32, ReplayArmy>>,
     /// The teams on the two sides, where the game had two.
     sides: Option<[i32; 2]>,
-    /// Players and kinds the rows are for.
-    filter: Option<(Vec<i32>, Vec<ReplayEventKind>)>,
+    /// Players, kinds and sides the rows are for.
+    filter: Option<(Vec<i32>, Vec<ReplayEventKind>, Option<[i32; 2]>)>,
     rows: Rc<Vec<EventRow>>,
 }
 
@@ -57,7 +60,12 @@ impl EventsPane {
         }
     }
 
-    fn rows_for(&self, players: &[i32], kinds: &[ReplayEventKind]) -> Vec<EventRow> {
+    fn rows_for(
+        &self,
+        players: &[i32],
+        kinds: &[ReplayEventKind],
+        sides: Option<[i32; 2]>,
+    ) -> Vec<EventRow> {
         let mut rows: Vec<EventRow> = Vec::new();
         for (ix, event) in self.timeline.iter().enumerate() {
             if !(players.is_empty() || players.contains(&event.source))
@@ -65,7 +73,7 @@ impl EventsPane {
             {
                 continue;
             }
-            let Some([_, right]) = self.sides else {
+            let Some([_, right]) = sides else {
                 rows.push([Some(ix), None]);
                 continue;
             };
@@ -98,6 +106,7 @@ impl ReplayInsightsDialog {
         &mut self,
         analysis: &Arc<ReplayAnalysis>,
         game_path: &str,
+        width: f32,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let colors = tokens(cx).clone();
@@ -112,9 +121,10 @@ impl ReplayInsightsDialog {
                 cx,
             );
         }
-        let filter = (self.event_players.clone(), self.event_kinds.clone());
+        let sides = pane.sides.filter(|_| width >= SIDES_FROM);
+        let filter = (self.event_players.clone(), self.event_kinds.clone(), sides);
         if pane.filter.as_ref() != Some(&filter) {
-            let rows = pane.rows_for(&filter.0, &filter.1);
+            let rows = pane.rows_for(&filter.0, &filter.1, sides);
             self.events_list.reset(rows.len());
             pane.rows = Rc::new(rows);
             pane.filter = Some(filter);
@@ -122,7 +132,6 @@ impl ReplayInsightsDialog {
         let rows = pane.rows.clone();
         let timeline = pane.timeline.clone();
         let armies = pane.armies.clone();
-        let sides = pane.sides;
 
         let player_options: Vec<(String, String, Option<String>)> = analysis
             .armies

@@ -39,9 +39,18 @@ struct PlayerGroup {
 /// The columns' shares of a row: player, rating, commands, commands per
 /// minute, last action.
 const SHARES: [f32; 5] = [0.30, 0.13, 0.27, 0.15, 0.15];
+/// The same in a narrow pane: no bar beside the commands, and the last action
+/// under the player's name.
+const NARROW_SHARES: [f32; 4] = [0.46, 0.17, 0.18, 0.19];
+const NARROW_BELOW: f32 = 640.;
 
 impl ReplayInsightsDialog {
-    pub(super) fn render_players_pane(&self, analysis: &ReplayAnalysis, cx: &App) -> AnyElement {
+    pub(super) fn render_players_pane(
+        &self,
+        analysis: &ReplayAnalysis,
+        width: f32,
+        cx: &App,
+    ) -> AnyElement {
         let players = analysed_players(analysis);
         let has_teams = players.iter().any(|player| player.team > 1);
         let mut groups: Vec<PlayerGroup> = Vec::new();
@@ -68,12 +77,13 @@ impl ReplayInsightsDialog {
                 });
             }
         }
-        self.render_player_groups(groups, cx)
+        self.render_player_groups(groups, width, cx)
     }
 
     pub(super) fn render_activity_fallback_pane(
         &self,
         details: &ReplayDetails,
+        width: f32,
         cx: &App,
     ) -> AnyElement {
         let players: Vec<PlayerLine> =
@@ -100,11 +110,13 @@ impl ReplayInsightsDialog {
                 players,
             }]
         };
-        self.render_player_groups(groups, cx)
+        self.render_player_groups(groups, width, cx)
     }
 
-    fn render_player_groups(&self, groups: Vec<PlayerGroup>, cx: &App) -> AnyElement {
+    fn render_player_groups(&self, groups: Vec<PlayerGroup>, width: f32, cx: &App) -> AnyElement {
         let colors = tokens(cx);
+        let narrow = width < NARROW_BELOW;
+        let shares: &[f32] = if narrow { &NARROW_SHARES } else { &SHARES };
         if groups.is_empty() {
             return tab_pane(
                 None,
@@ -123,8 +135,9 @@ impl ReplayInsightsDialog {
             "replays.insights.lastAction",
         ];
         let header = table_head(colors).children(
-            SHARES
-                .into_iter()
+            shares
+                .iter()
+                .copied()
                 .zip(names)
                 .map(|(share, name)| column(share).truncate().child(crate::i18n::label(name))),
         );
@@ -165,7 +178,7 @@ impl ReplayInsightsDialog {
                 rows.push(
                     table_row(("replay-player-row", ix), colors)
                         .child(
-                            column(SHARES[0])
+                            column(shares[0])
                                 .flex()
                                 .items_center()
                                 .gap(px(8.))
@@ -176,17 +189,33 @@ impl ReplayInsightsDialog {
                                 .child(
                                     div()
                                         .min_w_0()
-                                        .truncate()
-                                        .font_weight(FontWeight::MEDIUM)
-                                        .child(player.name.clone()),
+                                        .child(
+                                            div()
+                                                .truncate()
+                                                .font_weight(FontWeight::MEDIUM)
+                                                .child(player.name.clone()),
+                                        )
+                                        .children(player.last_tick.filter(|_| narrow).map(
+                                            |tick| {
+                                                div()
+                                                    .truncate()
+                                                    .text_size(px(11.))
+                                                    .text_color(colors.muted)
+                                                    .child(format!(
+                                                        "{}: {}",
+                                                        t("replays.insights.lastAction"),
+                                                        format_game_time(tick)
+                                                    ))
+                                            },
+                                        )),
                                 ),
                         )
                         .child(
-                            column(SHARES[1])
+                            column(shares[1])
                                 .child(player.rating.map_or_else(missing, |r| r.to_string())),
                         )
                         .child(
-                            column(SHARES[2])
+                            column(shares[2])
                                 .flex()
                                 .items_center()
                                 .gap(px(10.))
@@ -196,33 +225,37 @@ impl ReplayInsightsDialog {
                                         .flex_none()
                                         .child(format::number(player.commands as i64)),
                                 )
-                                .child(
-                                    div()
-                                        .flex_1()
-                                        .min_w_0()
-                                        .h(px(6.))
-                                        .rounded(px(3.))
-                                        .bg(colors.surface_raised)
-                                        .overflow_hidden()
-                                        .child(
-                                            div()
-                                                .h_full()
-                                                .w(relative(share))
-                                                .min_w(px(2.))
-                                                .rounded(px(3.))
-                                                .bg(player.color.unwrap_or(colors.accent)),
-                                        ),
-                                ),
+                                .when(!narrow, |cell| {
+                                    cell.child(
+                                        div()
+                                            .flex_1()
+                                            .min_w_0()
+                                            .h(px(6.))
+                                            .rounded(px(3.))
+                                            .bg(colors.surface_raised)
+                                            .overflow_hidden()
+                                            .child(
+                                                div()
+                                                    .h_full()
+                                                    .w(relative(share))
+                                                    .min_w(px(2.))
+                                                    .rounded(px(3.))
+                                                    .bg(player.color.unwrap_or(colors.accent)),
+                                            ),
+                                    )
+                                }),
                         )
                         .child(
-                            column(SHARES[3])
+                            column(shares[3])
                                 .child(player.per_minute.map_or_else(missing, format::decimal)),
                         )
-                        .child(
-                            column(SHARES[4])
-                                .text_color(colors.muted)
-                                .child(player.last_tick.map_or_else(missing, format_game_time)),
-                        )
+                        .when(!narrow, |row| {
+                            row.child(
+                                column(SHARES[4])
+                                    .text_color(colors.muted)
+                                    .child(player.last_tick.map_or_else(missing, format_game_time)),
+                            )
+                        })
                         .into_any_element(),
                 );
             }

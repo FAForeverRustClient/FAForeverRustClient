@@ -503,17 +503,18 @@ impl ReplayInsightsDialog {
                 let x = PAD_LEFT + sample as f32 / SAMPLES as f32 * plot_w;
                 let values = values_at(sample);
                 let columns = if values.len() > 8 { 2 } else { 1 };
+                // Beside the pointer, but never over the chart's edge.
+                let card_width = (f32::from(columns) * 170.).min(width);
+                let left = if x > width / 2. {
+                    x - 10. - card_width
+                } else {
+                    x + 10.
+                };
                 div()
                     .absolute()
                     .top(px(PAD_TOP))
-                    .map(|card| {
-                        if x > width / 2. {
-                            card.right(px(width - x + 10.))
-                        } else {
-                            card.left(px(x + 10.))
-                        }
-                    })
-                    .w(px(f32::from(columns) * 170.))
+                    .left(px(left.clamp(0., width - card_width)))
+                    .w(px(card_width))
                     .px(px(10.))
                     .py(px(6.))
                     .bg(colors.surface_raised)
@@ -675,16 +676,44 @@ fn totals_charts(
         ("replays.insights.unitsLost", |p| f64::from(p.lost.count)),
         ("replays.insights.massKilled", |p| f64::from(p.kills.mass)),
     ];
+    let columns = if width >= 860. { 2 } else { 1 };
+    // What a player's column gets: the chart less its padding and the gap
+    // between two teams. Where that is too little for a name, a legend over
+    // the charts has the names.
+    let chart_width = width / f32::from(columns) - 60.;
+    let named = chart_width / totals.len().max(1) as f32 >= 42.;
+    let legend = (!named).then(|| {
+        div()
+            .flex()
+            .flex_wrap()
+            .gap_x(px(14.))
+            .gap_y(px(4.))
+            .text_size(px(12.))
+            .children(totals.iter().map(|total| {
+                div()
+                    .flex()
+                    .flex_none()
+                    .max_w_full()
+                    .items_center()
+                    .gap(px(6.))
+                    .child(player_dot(total.color, colors))
+                    .child(div().min_w_0().truncate().child(total.stats.name.clone()))
+            }))
+    });
+    let grid =
+        div()
+            .grid()
+            .grid_cols(columns)
+            .gap(colors.space(3))
+            .children(charts.into_iter().enumerate().map(|(ix, (title, figure))| {
+                column_chart((ix, t(title)), &totals, named, figure, cx)
+            }));
     div()
-        .grid()
-        .grid_cols(if width >= 860. { 2 } else { 1 })
+        .flex()
+        .flex_col()
         .gap(colors.space(3))
-        .children(
-            charts
-                .into_iter()
-                .enumerate()
-                .map(|(ix, (title, figure))| column_chart(ix, t(title), &totals, figure, cx)),
-        )
+        .children(legend)
+        .child(grid)
 }
 
 fn resource(
@@ -697,9 +726,9 @@ fn resource(
 }
 
 fn column_chart(
-    chart: usize,
-    title: String,
+    (chart, title): (usize, String),
     totals: &[Total],
+    named: bool,
     figure: fn(&ReplayPlayerStats) -> f64,
     cx: &App,
 ) -> Div {
@@ -743,14 +772,14 @@ fn column_chart(
                     .flex_col()
                     .justify_end()
                     .items_center()
-                    .px(px(3.))
+                    .px(px(if named { 3. } else { 1. }))
                     .border_b_1()
                     .border_color(colors.border_strong)
                     .child(
                         div()
                             .h(px(VALUE_HEIGHT))
                             .flex_none()
-                            .text_size(px(11.))
+                            .text_size(px(if named { 11. } else { 10. }))
                             .whitespace_nowrap()
                             .child(axis_label(value, peak)),
                     )
@@ -764,16 +793,18 @@ fn column_chart(
                             .bg(total.color),
                     ),
             )
-            .child(
-                div()
-                    .w_full()
-                    .pt(px(5.))
-                    .px(px(2.))
-                    .text_center()
-                    .truncate()
-                    .text_size(px(11.))
-                    .child(name),
-            )
+            .when(named, |slot| {
+                slot.child(
+                    div()
+                        .w_full()
+                        .pt(px(5.))
+                        .px(px(2.))
+                        .text_center()
+                        .truncate()
+                        .text_size(px(11.))
+                        .child(name),
+                )
+            })
     };
     let mut teams: Vec<(i32, Vec<usize>)> = Vec::new();
     for (ix, total) in totals.iter().enumerate() {

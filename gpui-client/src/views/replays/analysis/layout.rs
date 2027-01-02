@@ -13,10 +13,8 @@ const RAIL_WIDTH: f32 = 204.;
 const RAIL_WIDTH_COMPACT: f32 = 56.;
 /// Below this dialog width the navigation shows icons only.
 const RAIL_COMPACT_BELOW: f32 = 900.;
-/// Clear space around a tab's contents.
-pub(super) const CONTENT_PADDING: f32 = 20.;
-/// The heading band with the map and the game's facts.
-pub(super) const HEADER_HEIGHT: f32 = 84.;
+/// Below this dialog height the heading band is lower.
+const HEADER_COMPACT_BELOW: f32 = 620.;
 
 /// `min(1480px, 96vw)`.
 pub(super) fn dialog_width(window: &Window) -> f32 {
@@ -40,14 +38,33 @@ pub(super) fn rail_width(window: &Window) -> f32 {
     }
 }
 
+/// Clear space around a tab's contents. Never less than the scrollbar that
+/// stands in it, see [`beside_scrollbar`].
+pub(super) fn content_padding(window: &Window) -> f32 {
+    if rail_is_compact(window) {
+        16.
+    } else {
+        20.
+    }
+}
+
+/// The heading band with the map and the game's facts.
+pub(super) fn header_height(window: &Window) -> f32 {
+    if dialog_height(window) < HEADER_COMPACT_BELOW {
+        64.
+    } else {
+        84.
+    }
+}
+
 /// What is left for a tab's contents beside the navigation.
 pub(super) fn content_width(window: &Window) -> f32 {
-    (dialog_width(window) - 2. - rail_width(window) - 2. * CONTENT_PADDING).max(200.)
+    (dialog_width(window) - 2. - rail_width(window) - 2. * content_padding(window)).max(200.)
 }
 
 /// What is left for a tab's contents under the heading.
 pub(super) fn content_height(window: &Window) -> f32 {
-    (dialog_height(window) - HEADER_HEIGHT - 2. * CONTENT_PADDING).max(200.)
+    (dialog_height(window) - header_height(window) - 2. * content_padding(window)).max(200.)
 }
 
 /// A tab's contents under its tools. The navigation names the tab, so the
@@ -66,7 +83,7 @@ pub(super) fn tab_pane(tools: Option<AnyElement>, body: impl IntoElement, cx: &A
                 .flex_none()
                 .justify_end()
                 .min_h(px(32.))
-                .child(tools)
+                .child(div().min_w_0().child(tools))
         }))
         .child(body)
         .into_any_element()

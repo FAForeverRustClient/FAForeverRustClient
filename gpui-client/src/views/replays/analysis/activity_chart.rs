@@ -36,7 +36,8 @@ const PAD_LEFT: f32 = 46.;
 const PAD_RIGHT: f32 = 14.;
 const PAD_TOP: f32 = 10.;
 const PAD_BOTTOM: f32 = 24.;
-const FALLBACK_WIDTH: f32 = 860.;
+/// From this chart width on, the readout has two cards beside each other.
+const PAIRS_FROM: f32 = 640.;
 
 /// A player's name and the places for pictures beside it, in the readout.
 const NAME_WIDTH: f32 = 128.;
@@ -99,12 +100,12 @@ impl ActivityChartState {
         }
     }
 
-    /// `height` is the plot's, or with `zoomed` what the plot and the readout
-    /// under it share: there both are to be seen at once.
+    /// The width and height are the plot's. With `zoomed` the plot shares the
+    /// height with the readout under it: there both are to be seen at once.
     pub fn render(
         &mut self,
         analysis: &ReplayAnalysis,
-        height: f32,
+        (width, height): (f32, f32),
         (zoomed, away): (bool, bool),
         art: &UnitArt,
         cx: &mut Context<ReplayInsightsDialog>,
@@ -116,11 +117,14 @@ impl ActivityChartState {
                 .into_any_element();
         }
 
+        let cards = card_rows(&self.shown_players(), width).len();
+        let mut lines = card_lines(cards, zoomed);
+        let plot_beside = |lines| height - 40. - cards as f32 * (card_height(lines) + 8.);
+        if zoomed && plot_beside(lines) < 240. {
+            lines = 1;
+        }
         let height = if zoomed {
-            let shown = self.shown_players();
-            let cards = mirror_rows(&shown).len();
-            let readout = 40. + cards as f32 * (card_height(card_lines(cards, true)) + 8.);
-            (height - readout).max(240.)
+            plot_beside(lines).max(180.)
         } else {
             height
         };
@@ -218,11 +222,6 @@ impl ActivityChartState {
 
         let plot_h = (height - PAD_TOP - PAD_BOTTOM).max(1.0);
         let y_of = |value: u32| PAD_TOP + plot_h - (value as f32 / peak as f32) * plot_h;
-        let _known_width = self
-            .bounds
-            .get()
-            .map_or(FALLBACK_WIDTH, |bounds| f32::from(bounds.size.width));
-
         let y_labels = grid_values.iter().map(|&value| {
             div()
                 .absolute()
@@ -299,7 +298,7 @@ impl ActivityChartState {
             }),
         );
 
-        let readout = self.render_readout(analysis, art, zoomed, cx);
+        let readout = self.render_readout(analysis, art, (width, lines), zoomed, cx);
 
         chart_frame(
             if zoomed {
@@ -335,6 +334,7 @@ impl ActivityChartState {
         &self,
         analysis: &ReplayAnalysis,
         art: &UnitArt,
+        (width, lines): (f32, usize),
         zoomed: bool,
         cx: &App,
     ) -> Div {
@@ -358,14 +358,14 @@ impl ActivityChartState {
         );
 
         let shown = self.shown_players();
-        let pairs = mirror_rows(&shown);
-        let lines = card_lines(pairs.len(), zoomed);
-        // Half the chart's width less a card's padding and the name.
-        let width = self
-            .bounds
-            .get()
-            .map_or(FALLBACK_WIDTH, |bounds| f32::from(bounds.size.width));
-        let room = (width - 8.) / 2. - 16. - NAME_WIDTH - 10.;
+        let pairs = card_rows(&shown, width);
+        // A card's width less its padding and the name.
+        let card = if width >= PAIRS_FROM {
+            (width - 8.) / 2.
+        } else {
+            width
+        };
+        let room = card - 16. - NAME_WIDTH - 10.;
         let per_line = (((room + CHIP_GAP) / (CHIP_WIDTH + CHIP_GAP)) as usize).max(2);
         let places = per_line * lines;
         let card_height = card_height(lines);
@@ -450,10 +450,10 @@ impl ActivityChartState {
                     )
             };
         let rows = pairs.into_iter().map(|row| {
-            div()
-                .flex()
-                .gap(px(8.))
-                .children(row.map(|ix| div().flex_1().min_w_0().children(ix.map(&line))))
+            div().flex().gap(px(8.)).children(
+                row.into_iter()
+                    .map(|ix| div().flex_1().min_w_0().children(ix.map(line))),
+            )
         });
 
         div()
@@ -467,6 +467,16 @@ impl ActivityChartState {
                     .child(heading),
             )
             .children(rows)
+    }
+}
+
+/// Positions of `players` on the rows of cards: mirrored pairs, or one below
+/// the other where two cards would leave no room for the pictures.
+fn card_rows(players: &[AnalysedPlayer], width: f32) -> Vec<Vec<Option<usize>>> {
+    if width >= PAIRS_FROM {
+        mirror_rows(players).into_iter().map(Vec::from).collect()
+    } else {
+        (0..players.len()).map(|ix| vec![Some(ix)]).collect()
     }
 }
 

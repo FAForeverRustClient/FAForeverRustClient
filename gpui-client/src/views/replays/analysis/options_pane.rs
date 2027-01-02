@@ -164,16 +164,27 @@ impl ReplayInsightsDialog {
                     .flex_none()
                     .child(
                         table_head(colors)
-                            .child(column(0.4).child(crate::i18n::label("replays.insights.player")))
-                            .child(column(0.2).child(crate::i18n::label("replays.insights.rating")))
+                            .child(
+                                column(0.4)
+                                    .truncate()
+                                    .child(crate::i18n::label("replays.insights.player")),
+                            )
+                            .child(
+                                column(0.2)
+                                    .truncate()
+                                    .child(crate::i18n::label("replays.insights.rating")),
+                            )
                             .when(clans, |head| {
                                 head.child(
-                                    column(0.15).child(crate::i18n::label("replays.insights.clan")),
+                                    column(0.15)
+                                        .truncate()
+                                        .child(crate::i18n::label("replays.insights.clan")),
                                 )
                             })
                             .when(divisions, |head| {
                                 head.child(
                                     column(0.25)
+                                        .truncate()
                                         .child(crate::i18n::label("replays.insights.division")),
                                 )
                             }),
