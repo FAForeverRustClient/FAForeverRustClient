@@ -502,6 +502,10 @@ impl GeneratorDialog {
     }
 
     fn on_state_changed(&mut self, event: &StateChanged, cx: &mut Context<Self>) {
+        // The star beside a generated map's name.
+        if event.touches(Slice::Settings) {
+            cx.notify();
+        }
         if !event.touches(Slice::MapGenerator) {
             return;
         }

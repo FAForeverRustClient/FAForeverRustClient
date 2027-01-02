@@ -10,12 +10,14 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use faf_domain::protocol::map_generator_name::DecodedMapName;
+use faf_domain::state::settings::PreferenceList;
+use faf_domain::state::SettingsCommand;
 use gpui_kit::component::button::ButtonVariants;
 use gpui_kit::component::WindowExt;
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 
-use crate::i18n::t;
+use crate::i18n::{t, t_args};
 use crate::map_placeholder::generated_placeholder;
 use crate::theme::{icon, tokens};
 
@@ -269,7 +271,16 @@ impl GeneratorDialog {
                     .object_fit(ObjectFit::Contain),
             );
 
-        // Map name + copy button
+        // Map name + star + copy button
+        let favorite = self.core.read(cx).read(|state| {
+            state
+                .settings
+                .browsing
+                .favorite_maps
+                .iter()
+                .any(|map| map.eq_ignore_ascii_case(&current_map))
+        });
+        let favorite_folder = current_map.to_lowercase();
         let copy_name = current_map.clone();
         let copy_label = t(if self.copied {
             "maps.generate.copied"
@@ -303,6 +314,41 @@ impl GeneratorDialog {
                             .line_height(px(19.))
                             .text_color(colors.text)
                             .child(current_map.clone()),
+                    )
+                    .child(
+                        crate::controls::button("generate-map-favorite")
+                            .ghost()
+                            .size(px(26.))
+                            .w(px(26.))
+                            .h(px(26.))
+                            .p_0()
+                            .icon(crate::theme::star(favorite).size(px(15.)).text_color(
+                                if favorite {
+                                    colors.accent
+                                } else {
+                                    colors.muted
+                                },
+                            ))
+                            .accessibility_label(t_args(
+                                if favorite {
+                                    "maps.vault.removeFavoriteAria"
+                                } else {
+                                    "maps.vault.addFavoriteAria"
+                                },
+                                &[("name", current_map.as_str())],
+                            ))
+                            .tooltip(t(if favorite {
+                                "maps.vault.removeFavorite"
+                            } else {
+                                "maps.vault.addFavorite"
+                            }))
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.core.read(cx).dispatch(SettingsCommand::SetListMember {
+                                    list: PreferenceList::FavoriteMaps,
+                                    value: favorite_folder.clone(),
+                                    member: !favorite,
+                                });
+                            })),
                     )
                     .child(
                         crate::controls::button("generate-map-copy-name")

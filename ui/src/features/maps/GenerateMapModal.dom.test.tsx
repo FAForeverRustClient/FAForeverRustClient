@@ -296,6 +296,19 @@ describe("Generate Map over Host Game, mounted", () => {
       command: { type: "decodeNames", payload: { mapNames: [GENERATED] } },
     });
 
+    // The star keeps the map, and nothing is downloaded for it.
+    clearSentCommands();
+    await user.click(within(generator).getByRole("button", { name: `Add ${GENERATED} to favourites` }));
+    expect(sentCommands()).toEqual([
+      {
+        kind: "Settings",
+        command: {
+          type: "setListMember",
+          payload: { list: "favoriteMaps", value: GENERATED, member: true },
+        },
+      },
+    ]);
+
     clearSentCommands();
     await user.click(within(generator).getByRole("button", { name: "Use map" }));
     expect(generator.isConnected).toBe(false);

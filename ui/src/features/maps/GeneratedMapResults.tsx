@@ -10,6 +10,7 @@ import { GENERATED_MAP_PLACEHOLDER_URL } from "../../shared/mapPresentation";
 import { GeneratorFactsStrip } from "../../shared/components/GeneratorFactsStrip";
 import { generatorParameters } from "../../shared/generatorPresentation";
 import { useGeneratedMapArt } from "../../shared/markedMapPreview";
+import { toggleFavoriteMap, useIsFavoriteMap } from "../../shared/favoriteMaps";
 
 /// One of several maps from a run, as a thumbnail: with FAF's icons on it,
 /// as the large picture beside it has them.
@@ -24,8 +25,8 @@ function GeneratedResultThumb({ mapName, fallbackUrl }: { mapName: string; fallb
   );
 }
 
-/// What the pane shows under the picture for one map: its name with the copy
-/// icon, every setting the name carries, and what to do with it.
+/// What the pane shows under the picture for one map: its name with the star
+/// and the copy icon, every setting the name carries, and what to do with it.
 function ResultDetails({ t, map, facts, copied, onCopy, onDelete, onUse, useLabel }: {
   t: GeneratorDialogModel["t"];
   map: string;
@@ -36,10 +37,12 @@ function ResultDetails({ t, map, facts, copied, onCopy, onDelete, onUse, useLabe
   onUse: () => void;
   useLabel: string;
 }) {
+  const favorite = useIsFavoriteMap(map);
   return (
     <>
       {/* The name is the map: anyone given it rebuilds the same terrain.
-          So it reads as text, whole, with only the copy icon beside it. */}
+          So it reads as text, whole, with only the two icons beside it: the
+          star keeps the map for later, in the host dialog's favourites. */}
       <div className="generate-map-name-row">
         <span className="generate-map-name-label">
           {t("maps.generate.reproduceTitle")}
@@ -48,7 +51,17 @@ function ResultDetails({ t, map, facts, copied, onCopy, onDelete, onUse, useLabe
           <span className="generate-map-name-text">{map}</span>
           <button
             type="button"
-            className="generate-map-name-copy"
+            className={favorite ? "generate-map-name-action is-favorite" : "generate-map-name-action"}
+            onClick={() => toggleFavoriteMap(map)}
+            aria-pressed={favorite}
+            title={t(favorite ? "maps.vault.removeFavorite" : "maps.vault.addFavorite")}
+            aria-label={t(favorite ? "maps.vault.removeFavoriteAria" : "maps.vault.addFavoriteAria", { name: map })}
+          >
+            <Icon name="star" size={15} fill={favorite ? "currentColor" : "none"} />
+          </button>
+          <button
+            type="button"
+            className="generate-map-name-action"
             onClick={onCopy}
             title={copied ? t("maps.generate.copied") : t("maps.generate.copyName")}
             aria-label={t("maps.generate.copyName")}

@@ -406,7 +406,7 @@
   overflow-wrap: anywhere;
 }
 
-.generate-map-name-copy {
+.generate-map-name-action {
   display: inline-grid;
   flex-shrink: 0;
   width: 26px;
@@ -422,12 +422,16 @@
   transition: color 120ms ease, background 120ms ease;
 }
 
-.generate-map-name-copy:hover {
+.generate-map-name-action:hover {
   color: var(--color-text);
   background: var(--color-surface-hover);
 }
 
-.generate-map-name-copy:focus-visible {
+.generate-map-name-action.is-favorite {
+  color: var(--color-accent);
+}
+
+.generate-map-name-action:focus-visible {
   outline: 2px solid var(--color-accent);
   outline-offset: 1px;
 }
