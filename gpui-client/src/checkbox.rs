@@ -9,8 +9,7 @@
 //! and what a screen reader hears.
 //!
 //! The web client's checkbox labels (`.toolbar-check`, `.option-check`,
-//! `.check-field`, `.chat-toggle`) are 12 px in the muted colour; the search
-//! panels' (`.search-panel-check`) are 12 px in the text colour.
+//! `.check-field`, `.chat-toggle`) are 12 px in the muted colour.
 //!
 //! The label sits in a line box of 1.35. Where Inter is not installed the
 //! client draws in the system font (Segoe UI on Windows), whose letters reach
@@ -70,7 +69,7 @@ impl Checkbox {
     }
 
     /// What a screen reader announces. Needed wherever the box is drawn
-    /// without `text_label` or `search_panel_label`, which set it.
+    /// without `text_label`, which sets it.
     pub fn accessibility_label(mut self, name: impl Into<SharedString>) -> Self {
         self.name = Some(name.into());
         self
@@ -94,14 +93,6 @@ impl Checkbox {
         self.gap(px(MARGIN_RIGHT + 7.))
             .pl(px(MARGIN_LEFT))
             .labelled(label.into(), color)
-    }
-
-    /// A label in a vault or replay search panel: 12 px, text colour.
-    pub fn search_panel_label(self, cx: &App, label: impl Into<SharedString>) -> Self {
-        let colors = tokens(cx);
-        self.px(colors.space(1))
-            .min_h(px(32.))
-            .labelled(label.into(), colors.text)
     }
 
     fn labelled(self, label: SharedString, color: Hsla) -> Self {

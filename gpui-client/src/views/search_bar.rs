@@ -1,12 +1,13 @@
 //! The search and filter bar above every list: one order, one set of controls.
 //!
-//! 1. The question: a wide search field, what else belongs to it, the button
-//!    for the filters out of sight and Clear in the top right corner.
-//! 2. Where to look and the few filters used most, set apart by a line. The
-//!    saved searches and Search stand in the bottom right corner. While the
-//!    filter panel is closed, one removable chip for each filter that is set
-//!    inside it follows the filters. A filter that is already in sight is
-//!    marked in its own place instead.
+//! 1. The question: a wide search field, what else belongs to it, and Clear in
+//!    the top right corner.
+//! 2. Where to look and, set apart by a line, the few filters used most, with
+//!    the button for the others as the last of them. The saved searches and
+//!    Search stand in the bottom right corner. While the filter panel is
+//!    closed, one removable chip for each filter that is set inside it stands
+//!    before them. A filter that is already in sight is marked in its own place
+//!    instead.
 //! 3. The filter panel, which then has the bottom right corner.
 //!
 //! Two lines as long as there is room; more only where they have to wrap.
@@ -23,7 +24,6 @@ use gpui_kit::prelude::*;
 use gpui_kit::*;
 
 use super::maps::vault::{self, FIELD_HEIGHT};
-use crate::checkbox::Checkbox;
 use crate::controls::Button;
 use crate::i18n::{t, t_args};
 use crate::menu::AccessibleMenu;
@@ -40,8 +40,11 @@ const MAX_COLUMN_WIDTH: f32 = 400.;
 const MAX_COLUMNS: u16 = 7;
 /// Below this the filters of the second line stand in even columns.
 const NARROW: f32 = 620.;
-/// Below this the first line has no room for a choice beside its fields.
-const ROOMY: f32 = 940.;
+/// Below this only the main field and Clear fit on the first line.
+const ROOMY: f32 = 640.;
+/// Below this the saved searches are a star without words, as long as they
+/// share a line with the filters.
+const WORDED: f32 = 1200.;
 
 type Remove = Rc<dyn Fn(&mut Window, &mut App)>;
 
@@ -119,8 +122,7 @@ impl SearchBar {
         self
     }
 
-    /// A choice that belongs to the search field, on its line while there is
-    /// room and else the first of the filters.
+    /// A choice that belongs to the search field, right beside the text fields.
     pub fn tool(mut self, tool: impl IntoElement) -> Self {
         self.tools.push(tool.into_any_element());
         self
@@ -132,7 +134,7 @@ impl SearchBar {
         self
     }
 
-    /// The button for the filters that are out of sight.
+    /// The button for the filters that are out of sight, last of the filters.
     pub fn more(mut self, button: impl IntoElement) -> Self {
         self.more = Some(button.into_any_element());
         self
@@ -186,16 +188,18 @@ impl SearchBar {
         let gap = theme.space(2);
         let width = panel_width(window, cx);
         let narrow = width < NARROW;
-        let (tools, mut filters) = if width < ROOMY {
-            (Vec::new(), self.tools)
-        } else {
-            (self.tools, Vec::new())
-        };
-        filters.extend(self.filters);
-        let sides_width = self.sides.iter().map(|(basis, _)| basis).sum::<f32>()
-            + f32::from(gap) * self.sides.len().saturating_sub(1) as f32;
+        let stacked = width < ROOMY;
+        let count = self.sides.len().saturating_sub(1) as f32;
+        let sides_width =
+            self.sides.iter().map(|(basis, _)| basis).sum::<f32>() + f32::from(gap) * count;
+        let sides_limit = self
+            .sides
+            .iter()
+            .map(|(basis, _)| vault::track_limit(*basis))
+            .sum::<f32>()
+            + f32::from(gap) * count;
         let sides = self.sides.into_iter().map(|(basis, field)| {
-            vault::track(field, basis).when(narrow, |field| field.max_w_full())
+            vault::track(field, basis).when(stacked, |field| field.max_w_full())
         });
         let group = |children: Vec<AnyElement>| {
             div()
@@ -209,26 +213,44 @@ impl SearchBar {
         };
         let line = || div().flex().flex_wrap().items_center().min_w_0().gap_y(gap);
         let chips = self.panel.is_empty() && !self.chips.is_empty();
+        // No wider than the fields can get, so the choice after them stays
+        // right beside the last one.
         let sides = (sides_width > 0.).then(|| {
             div()
                 .flex()
                 .flex_grow(1.)
                 .flex_shrink(1.)
                 .flex_basis(px(sides_width))
+                .when(!stacked, |sides| sides.max_w(px(sides_limit)))
                 .min_w_0()
                 .gap(gap)
                 .children(sides)
+                .into_any_element()
         });
-        // In a narrow bar the other fields get a line of their own, so that
-        // Clear stays in the corner.
-        let (beside, below) = if narrow { (None, sides) } else { (sides, None) };
-        // In a narrow bar the button for more stands among the filters.
-        let (more, more_below) = if narrow {
-            (None, self.more)
+        let fielded = sides.is_some();
+        let beside: Vec<_> = sides
+            .into_iter()
+            .chain(self.tools.into_iter().map(|tool| {
+                div()
+                    .max_w_full()
+                    .min_w_0()
+                    .map(|cell| match stacked {
+                        true => cell.flex_shrink(1.),
+                        false => cell.flex_none(),
+                    })
+                    .child(tool)
+                    .into_any_element()
+            }))
+            .collect();
+        // In a narrow bar they get a line of their own, so that Clear stays in
+        // the corner.
+        let (beside, below) = if stacked {
+            (Vec::new(), beside)
         } else {
-            (self.more, None)
+            (beside, Vec::new())
         };
-        let corner: Vec<_> = more.into_iter().chain(self.clear).collect();
+        let mut filters = self.filters;
+        filters.extend(self.more);
         let bar = div()
             .flex_none()
             .min_w_0()
@@ -250,19 +272,26 @@ impl SearchBar {
                     .children(self.lead.map(|lead| div().flex_none().child(lead)))
                     .children(self.main)
                     .children(beside)
-                    .children(tools.into_iter().map(|tool| div().flex_none().child(tool)))
-                    .when(!corner.is_empty(), |row| {
-                        row.child(div().flex().flex_none().ml_auto().gap(gap).children(corner))
-                    }),
+                    .children(
+                        self.clear
+                            .map(|clear| div().flex_none().ml_auto().child(clear)),
+                    ),
             )
-            .children(below.map(|sides| div().flex().child(sides)));
+            .when(!below.is_empty(), |bar| {
+                // The choice stays beside the last field, even if both shrink.
+                bar.child(
+                    line()
+                        .when(fielded, |row| row.flex_nowrap())
+                        .gap_x(gap)
+                        .children(below),
+                )
+            });
         let open = !self.panel.is_empty();
         let chips = chips.then(|| chip_row(self.chips, cx).into_any_element());
         // The corner belongs to the last line there is.
         let (mut end, mut foot) = (self.end, self.actions);
         let mut foot_chips = None;
         let bar = if narrow {
-            filters.extend(more_below);
             foot_chips = chips;
             bar.children(self.scopes.map(|scopes| div().flex().child(scopes)))
                 .when(!filters.is_empty(), |bar| bar.child(even(filters, cx)))
@@ -273,16 +302,11 @@ impl SearchBar {
             if !open {
                 end.append(&mut foot);
             }
-            let mut groups = Vec::new();
-            groups.extend(self.scopes);
-            if !filters.is_empty() {
-                groups.push(group(filters).into_any_element());
-            }
-            groups.extend(chips);
-            let end = (!end.is_empty()).then(|| group(end).ml_auto());
-            bar.when(!groups.is_empty() || end.is_some(), |bar| {
-                bar.child(divided(groups, end, cx))
-            })
+            let end = (!end.is_empty()).then(|| group(end).flex_none());
+            bar.when(
+                self.scopes.is_some() || !filters.is_empty() || chips.is_some() || end.is_some(),
+                |bar| bar.child(divided(self.scopes, filters, chips, end, cx)),
+            )
         };
         bar.when(open, |bar| {
             bar.child(
@@ -307,29 +331,61 @@ impl SearchBar {
     }
 }
 
-/// Groups on one line with a line between them. Each group brings the line on
-/// its left along, and the one that starts a line has it cut off at the edge,
-/// so none is left over where the groups wrap.
-fn divided(groups: Vec<AnyElement>, end: Option<Div>, cx: &App) -> Div {
+/// The scopes, the filters, and what is set out of sight with the controls at
+/// the end, a line between them. All of it wraps as one text would. Each part
+/// brings the line on its left along, and the one that starts a line has it
+/// cut off at the edge, so none is left over there.
+fn divided(
+    scopes: Option<AnyElement>,
+    filters: Vec<AnyElement>,
+    chips: Option<AnyElement>,
+    end: Option<Div>,
+    cx: &App,
+) -> Div {
     let theme = tokens(cx);
-    let space = theme.space(3);
+    let gap = theme.space(2);
+    let line = px(1.);
+    let scoped = scopes.is_some();
+    let filtered = !filters.is_empty();
+    let part = move |divided: bool| {
+        div()
+            .flex()
+            .items_center()
+            .max_w_full()
+            .map(|part| match divided {
+                true => part.pl(gap).border_l_1().border_color(theme.border_strong),
+                false => part.pl(gap + line),
+            })
+    };
+    let last = filters.len().saturating_sub(1);
+    let chipped = chips.is_some();
     div().min_w_0().overflow_hidden().child(
         div()
             .flex()
             .flex_wrap()
             .items_center()
-            .ml(-(space + px(1.)))
-            .gap_y(theme.space(2))
-            .children(groups.into_iter().map(|group| {
-                div()
-                    .flex()
-                    .max_w_full()
-                    .px(space)
-                    .border_l_1()
-                    .border_color(theme.border_strong)
-                    .child(group)
+            .ml(-(gap + line))
+            .gap_y(gap)
+            .children(scopes.map(|scopes| {
+                part(false)
+                    .when(filtered || chipped, |part| part.pr(gap))
+                    .child(scopes)
             }))
-            .children(end.map(|end| end.pl(space))),
+            .children(filters.into_iter().enumerate().map(|(index, filter)| {
+                part(scoped && index == 0)
+                    .when(chipped && index == last, |part| part.pr(gap))
+                    .child(filter)
+            }))
+            .when(chipped || end.is_some(), |row| {
+                // Together, so that Search stays beside the chips.
+                row.child(
+                    part(chipped && (scoped || filtered))
+                        .flex_grow(1.)
+                        .gap(theme.space(4))
+                        .children(chips.map(|chips| div().min_w_0().child(chips)))
+                        .children(end.map(|end| end.ml_auto())),
+                )
+            }),
     )
 }
 
@@ -554,19 +610,48 @@ pub(in crate::views) fn quick_select<T: Copy + PartialEq + 'static>(
 pub(in crate::views) fn quick_toggle(
     id: impl Into<ElementId>,
     label: impl Into<SharedString>,
-    checked: bool,
+    on: bool,
     cx: &App,
-) -> Checkbox {
-    marked(Checkbox::new(id), checked, cx)
-        .checked(checked)
-        .search_panel_label(cx, label)
-        .h(FIELD_HEIGHT)
-        .px(px(10.))
-        .border_1()
-        .rounded(tokens(cx).radius("md"))
+) -> Toggle {
+    Toggle {
+        button: marked(vault::button_text(id, label), on, cx)
+            .h(FIELD_HEIGHT)
+            .selected(on)
+            .toggled(on),
+        next: !on,
+    }
 }
 
-/// A filter that is set stands off the bar; one that is not lies in it.
+/// A filter that is a button, pressed while it is on.
+pub(in crate::views) struct Toggle {
+    button: Button,
+    next: bool,
+}
+
+impl Toggle {
+    pub fn tooltip(mut self, tooltip: impl Into<SharedString>) -> Self {
+        self.button = self.button.tooltip(tooltip);
+        self
+    }
+
+    /// Called with what the filter becomes.
+    pub fn on_click(mut self, handler: impl Fn(&bool, &mut Window, &mut App) + 'static) -> Self {
+        let next = self.next;
+        self.button = self
+            .button
+            .on_click(move |_, window, cx| handler(&next, window, cx));
+        self
+    }
+}
+
+impl IntoElement for Toggle {
+    type Element = <Button as IntoElement>::Element;
+
+    fn into_element(self) -> Self::Element {
+        self.button.into_element()
+    }
+}
+
 fn marked<E: Styled>(control: E, active: bool, cx: &App) -> E {
     let theme = tokens(cx);
     if active {
@@ -620,17 +705,9 @@ pub(in crate::views) fn clear_button(
     vault::button(id, key).h(FIELD_HEIGHT).disabled(!active)
 }
 
-/// A filter that is a button: pressed while it is on.
-pub(in crate::views) fn toggle_button(
-    id: impl Into<ElementId>,
-    key: &'static str,
-    on: bool,
-    cx: &App,
-) -> Button {
-    marked(vault::button(id, key), on, cx)
-        .h(FIELD_HEIGHT)
-        .selected(on)
-        .toggled(on)
+/// Whether the saved searches have room for their words.
+pub(in crate::views) fn worded(open: bool, window: &Window, cx: &App) -> bool {
+    open || !(NARROW..WORDED).contains(&panel_width(window, cx))
 }
 
 /// The width the filter panel has for its fields.
@@ -647,8 +724,10 @@ pub(in crate::views) fn panel_toggle(
     label: impl Into<SharedString>,
     checked: bool,
     cx: &App,
-) -> Checkbox {
-    quick_toggle(id, label, checked, cx).w_full()
+) -> Toggle {
+    let mut toggle = quick_toggle(id, label, checked, cx);
+    toggle.button = toggle.button.w_full();
+    toggle
 }
 
 /// The fields of the filter panel in even columns, each with the number of

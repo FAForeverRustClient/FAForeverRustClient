@@ -1058,9 +1058,9 @@ impl MapsView {
                         &self.core,
                         FILTER_KEYS[0],
                         current.as_deref(),
+                        search_bar::worded(self.advanced, window, cx),
                         cx,
                     )
-                    .h(vault::FIELD_HEIGHT)
                     .on_click(
                         cx.listener(|view, _, window, cx| view.open_saved_searches(window, cx)),
                     ),

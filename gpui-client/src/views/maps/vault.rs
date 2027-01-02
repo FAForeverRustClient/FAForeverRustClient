@@ -30,8 +30,13 @@ pub(in crate::views) fn track(control: impl IntoElement, basis: f32) -> Div {
         .flex_shrink(1.)
         .flex_basis(px(basis))
         .min_w_0()
-        .max_w(px(basis + 192.))
+        .max_w(px(track_limit(basis)))
         .child(control)
+}
+
+/// The width a track stops growing at.
+pub(in crate::views) fn track_limit(basis: f32) -> f32 {
+    basis + 192.
 }
 
 pub(in crate::views) const MAX_PAGE_INDICATORS: u32 = 9;

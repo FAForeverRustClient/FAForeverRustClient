@@ -162,9 +162,9 @@ impl ModsView {
                     &self.core,
                     SEARCH_KEY,
                     current.as_deref(),
+                    search_bar::worded(self.advanced, window, cx),
                     cx,
                 )
-                .h(vault::FIELD_HEIGHT)
                 .on_click(cx.listener(|this, _, window, cx| this.open_saved_searches(window, cx))),
             )
             .action(

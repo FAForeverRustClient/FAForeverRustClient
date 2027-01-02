@@ -1,4 +1,3 @@
-use crate::checkbox::Checkbox;
 use crate::menu::AccessibleMenu;
 use faf_domain::protocol::replay_query::{login_matches, ReplaySortField};
 use gpui_kit::component::menu::PopupMenuItem;
@@ -7,7 +6,7 @@ use serde_json::{json, Value};
 
 use super::*;
 use crate::views::date_input;
-use crate::views::search_bar::{self, Chip, SearchBar};
+use crate::views::search_bar::{self, Chip, SearchBar, Toggle};
 
 const SHORT_GAME_MINUTES: i32 = 5;
 const ALL_TIME_AFTER: &str = "2010-01-01";
@@ -617,7 +616,7 @@ impl Form {
                     }),
             )
             .side(130., self.control(Field::Map, cx))
-            .side(105., self.control(Field::Id, cx))
+            .side(115., self.control(Field::Id, cx))
             .action(
                 crate::views::saved_searches::trigger(
                     "replays-saved-searches",
@@ -628,9 +627,9 @@ impl Form {
                         super::saved::LOCAL
                     },
                     saved_as,
+                    search_bar::worded(self.advanced, window, cx),
                     cx,
                 )
-                .h(vault::FIELD_HEIGHT)
                 .on_click(cx.listener(move |this, _, window, cx| {
                     if !online || this.ensure_valid_online_search(cx) {
                         this.open_saved_searches(online, window, cx);
@@ -1037,21 +1036,20 @@ impl Form {
     }
 
     fn recent_filter(&self, cx: &mut Context<ReplaysView>) -> AnyElement {
-        let recent = self.recent_selected(cx);
-        search_bar::toggle_button(
+        search_bar::quick_toggle(
             "replays-recent-only",
-            "replays.search.recentOnly",
-            recent,
+            t("replays.search.recentOnly"),
+            self.recent_selected(cx),
             cx,
         )
         .tooltip(crate::i18n::label("replays.search.recentOnlyHint"))
-        .on_click(cx.listener(move |view, _, window, cx| {
+        .on_click(cx.listener(|view, checked: &bool, window, cx| {
             let form = &mut view.online_form;
-            form.all_time_after = recent;
-            let date = if recent {
-                String::new()
-            } else {
+            form.all_time_after = !*checked;
+            let date = if *checked {
                 crate::datetime::date_field_text(&filters::near_date(365))
+            } else {
+                String::new()
             };
             form.set_text(Field::After, date, window, cx);
             view.queue_filter_search(true, cx);
@@ -1068,7 +1066,7 @@ impl Form {
         }
     }
 
-    fn short_filter(&self, online: bool, cx: &mut Context<ReplaysView>) -> Checkbox {
+    fn short_filter(&self, online: bool, cx: &mut Context<ReplaysView>) -> Toggle {
         search_bar::quick_toggle(
             if online {
                 "replays-online-hide-short"
@@ -1121,7 +1119,7 @@ impl Form {
         .into_any_element()
     }
 
-    fn only_filter(&self, online: bool, cx: &mut Context<ReplaysView>) -> Checkbox {
+    fn only_filter(&self, online: bool, cx: &mut Context<ReplaysView>) -> Toggle {
         search_bar::quick_toggle(
             "replays-only",
             t(if online {
