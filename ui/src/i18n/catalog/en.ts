@@ -389,6 +389,7 @@ export const en = {
   "status.session.backendVersion": "backend v{version}",
   "status.connection.disconnected": "offline",
   "status.connection.connecting": "connecting",
+  "status.connection.notAnswering": "no answer, retrying",
   "status.connection.connected": "connected",
   // "FAF" and "Chat" stay literal: they are the service names, not prose.
   "status.connection.summary": "{service} {state}",
@@ -6964,6 +6965,8 @@ export const en = {
   "lobby.browser.unavailable": "The FAF lobby is not part of this client",
   "lobby.unavailable.notInAndroidClient": "The Android client is for watching replays and playing against the AI. Custom games and the matchmaker are played from the desktop client.",
   "lobby.browser.connecting": "Connecting to FAF…",
+  "lobby.browser.notAnswering": "The FAF server is not answering",
+  "lobby.browser.notAnsweringHint": "This is not a problem with your client. It keeps trying and connects as soon as the server is back.",
   "lobby.browser.noGames": "No open games right now",
   "lobby.browser.noGamesHint": "Host one, or check back in a moment.",
   "lobby.browser.clearFilters": "Clear filters",

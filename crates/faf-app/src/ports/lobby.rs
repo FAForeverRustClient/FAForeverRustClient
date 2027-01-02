@@ -39,7 +39,12 @@ pub enum LobbyUpdate {
     /// currently between sockets, so the client can stop claiming a connection
     /// it does not have without tearing down everything it knows. The next
     /// [`Self::Authenticated`] means the replacement is up.
-    Reconnecting,
+    ///
+    /// `server_error` says the attempt that just ended was answered with an
+    /// HTTP 5xx: FAF's side is down, not this client or its network.
+    Reconnecting {
+        server_error: bool,
+    },
     /// A fresh full snapshot of the open-games list.
     ///
     /// Sent when the list is being *replaced*: the server's opening dump, and

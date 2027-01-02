@@ -548,6 +548,7 @@ export function ClientStatusBar() {
   const player = useAppStore((state) => state.state.auth.player);
   const lobbyStatus = useAppStore((state) => state.state.lobby.status);
   const lobbyUnavailable = useAppStore((state) => state.state.lobby.unavailable);
+  const serverNotAnswering = useAppStore((state) => state.state.lobby.serverNotAnswering);
   const joinState = useAppStore((state) => state.state.lobby.join);
   const chatStatus = useAppStore((state) => state.state.chat.status);
   const activities = useBackgroundActivities();
@@ -605,7 +606,11 @@ export function ClientStatusBar() {
     // A lobby this client does not have is not offered; the Play tab says why.
     const canConnect = kind === "chat" ? Boolean(player?.name) : lobbyUnavailable === null;
     const actionLabel = status === "disconnected" ? t("status.reconnect") : t("status.disconnect");
-    const stateLabel = t(STATUS_LABEL[status]);
+    const stateLabel = t(
+      kind === "faf" && status === "connecting" && serverNotAnswering
+        ? "status.connection.notAnswering"
+        : STATUS_LABEL[status],
+    );
 
     return (
       <div className="client-status-menu" key={kind}>

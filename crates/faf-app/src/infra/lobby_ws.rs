@@ -293,13 +293,19 @@ impl LobbyPort for LobbyClient {
                 )
                 .await;
 
+                let server_error;
                 match end {
                     SessionEnd::Cancelled | SessionEnd::Hopeless => break,
                     SessionEnd::Dropped { authenticated } => {
+                        server_error = false;
                         // A session that worked and then dropped starts the
                         // count again, so the next attempt is immediate. Only
                         // a run of attempts that never came up backs off.
                         failures = if authenticated { 1 } else { failures + 1 };
+                    }
+                    SessionEnd::ServerError => {
+                        server_error = true;
+                        failures += 1;
                     }
                 }
 
@@ -316,7 +322,11 @@ impl LobbyPort for LobbyClient {
                 // Tell the client it is between connections. Not
                 // `Disconnected`: that is the end of the session, and this is
                 // the middle of one.
-                if tx.send(LobbyUpdate::Reconnecting).await.is_err() {
+                if tx
+                    .send(LobbyUpdate::Reconnecting { server_error })
+                    .await
+                    .is_err()
+                {
                     break;
                 }
 
@@ -473,9 +483,35 @@ enum SessionEnd {
     /// distinction `handle_connected` draws in the Python client by resetting
     /// `_connection_attempts` to zero once a connection is up.
     Dropped { authenticated: bool },
+    /// The server answered the attempt with an HTTP 5xx, so no session came of
+    /// it. Retried like any other attempt that never came up, and told apart
+    /// so the client can say that FAF is down.
+    ServerError,
     /// Nothing another attempt would fix: nobody is signed in, or the access
     /// service answered with a URL that is not safe to open.
     Hopeless,
+}
+
+/// How an attempt that opened no socket ends.
+fn failed_attempt(server_error: bool) -> SessionEnd {
+    if server_error {
+        SessionEnd::ServerError
+    } else {
+        SessionEnd::Dropped {
+            authenticated: false,
+        }
+    }
+}
+
+/// Whether the WebSocket was refused with an HTTP 5xx, such as the 504 a
+/// gateway sends while the lobby server behind it is down. A connection that
+/// failed without an answer may be this computer's own network.
+fn is_server_error(error: &tokio_tungstenite::tungstenite::Error) -> bool {
+    matches!(
+        error,
+        tokio_tungstenite::tungstenite::Error::Http(response)
+            if response.status().is_server_error()
+    )
 }
 
 /// Drive one lobby connection from handshake to close. Returns when the socket
@@ -505,9 +541,7 @@ async fn run_session(
                 tracing::error!(error = %e, "could not obtain lobby access URL");
                 // Worth another try: the access service having a bad minute is
                 // not the same as this client being unable to sign in.
-                return SessionEnd::Dropped {
-                    authenticated: false,
-                };
+                return failed_attempt(e.server_error);
             }
         }
     } else {
@@ -528,9 +562,7 @@ async fn run_session(
         Ok((ws, _)) => ws,
         Err(e) => {
             tracing::error!(error = %e, "could not open lobby WebSocket");
-            return SessionEnd::Dropped {
-                authenticated: false,
-            };
+            return failed_attempt(is_server_error(&e));
         }
     };
     tracing::info!("lobby WebSocket connected");
@@ -1111,6 +1143,20 @@ mod tests {
         assert_eq!(reconnect_delay(1_000), RECONNECT_BACKOFF_MAX);
         // And it cannot overflow its way back to an immediate retry.
         assert_eq!(reconnect_delay(u32::MAX), RECONNECT_BACKOFF_MAX);
+    }
+
+    #[test]
+    fn only_a_5xx_answer_counts_as_a_server_error() {
+        use tokio_tungstenite::tungstenite::{http::Response, Error};
+
+        let answered = |status: u16| {
+            let response = Response::builder().status(status).body(None).unwrap();
+            is_server_error(&Error::Http(response))
+        };
+        assert!(answered(504));
+        assert!(answered(503));
+        assert!(!answered(403));
+        assert!(!is_server_error(&Error::ConnectionClosed));
     }
 
     #[test]

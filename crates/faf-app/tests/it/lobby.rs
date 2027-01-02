@@ -507,6 +507,45 @@ Asked for it"
 }
 
 #[tokio::test]
+async fn a_server_error_between_connections_reaches_the_state() {
+    let lobby = FakeLobby::default();
+    let ports = Ports {
+        lobby: Arc::new(lobby.clone()),
+        ..fake_ports()
+    };
+    let app = support::start(ports);
+    let mut events = app.subscribe();
+    app.dispatch(LobbyCommand::Connect.into()).await.unwrap();
+    wait_for_initial_games(&mut events).await;
+
+    assert!(lobby.push_update(LobbyUpdate::Reconnecting { server_error: true }));
+    support::wait_for_event(&mut events, "server not answering", |event| {
+        matches!(
+            event,
+            AppEvent::Lobby(faf_domain::state::LobbyEvent::ServerNotAnswering)
+        )
+        .then_some(())
+    })
+    .await;
+    let snap = app.snapshot();
+    assert_eq!(snap.lobby.status, LobbyStatus::Connecting);
+    assert!(snap.lobby.server_not_answering);
+
+    assert!(lobby.push_update(LobbyUpdate::Reconnecting {
+        server_error: false
+    }));
+    support::wait_for_event(&mut events, "lobby Connecting", |event| {
+        matches!(
+            event,
+            AppEvent::Lobby(faf_domain::state::LobbyEvent::Connecting)
+        )
+        .then_some(())
+    })
+    .await;
+    assert!(!app.snapshot().lobby.server_not_answering);
+}
+
+#[tokio::test]
 async fn connection_rejection_keeps_the_authoritative_reason() {
     let lobby = FakeLobby::default();
     let ports = Ports {

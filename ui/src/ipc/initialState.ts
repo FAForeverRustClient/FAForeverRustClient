@@ -133,7 +133,8 @@ export const INITIAL_STATE: AppState = {
     "avatarSelectionStatus": "idle",
     "avatarSelectionError": "",
     "hostPrefill": null,
-    "unavailable": null
+    "unavailable": null,
+    "serverNotAnswering": false
   },
   "replays": {
     "status": {

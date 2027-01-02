@@ -848,6 +848,11 @@ impl PlayView {
                         ),
                 ),
             ),
+            LobbyStatus::Connecting if self.server_not_answering => (
+                "lobby.browser.notAnswering",
+                Some("lobby.browser.notAnsweringHint"),
+                None,
+            ),
             LobbyStatus::Connecting => ("lobby.browser.connecting", None, None),
             LobbyStatus::Connected if self.games.is_empty() => (
                 "lobby.browser.noGames",

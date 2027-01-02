@@ -765,6 +765,10 @@ pub struct LobbyState {
     /// could open (`faf-app`'s `LobbyPort::unavailable`). While it is set the
     /// lobby stays disconnected and the way to connect is not offered.
     pub unavailable: Option<LobbyUnavailable>,
+    /// The last attempt to connect got a server error (an HTTP 5xx) instead of
+    /// a connection, and the client is trying again. FAF's side is down, which
+    /// "connecting" alone made look like a broken client.
+    pub server_not_answering: bool,
 }
 
 /// A reason this client has no lobby, for the page to say.
@@ -781,6 +785,9 @@ pub enum LobbyUnavailable {
 #[serde(tag = "type", content = "payload", rename_all = "camelCase")]
 pub enum LobbyEvent {
     Connecting,
+    /// [`Self::Connecting`] again, because the server answered the last
+    /// attempt with an error: see [`LobbyState::server_not_answering`].
+    ServerNotAnswering,
     Connected,
     /// This client has no lobby, with the reason: see
     /// [`LobbyState::unavailable`].
@@ -1051,9 +1058,11 @@ pub fn reduce(state: &mut LobbyState, event: &LobbyEvent) {
         LobbyEvent::Unavailable { reason } => {
             state.status = LobbyStatus::Disconnected;
             state.unavailable = Some(*reason);
+            state.server_not_answering = false;
         }
-        LobbyEvent::Connecting => {
+        LobbyEvent::Connecting | LobbyEvent::ServerNotAnswering => {
             state.status = LobbyStatus::Connecting;
+            state.server_not_answering = matches!(event, LobbyEvent::ServerNotAnswering);
             // A lobby being connected to is one this client has.
             state.unavailable = None;
             // A join belongs to one connection. On the first attempt there is
@@ -1084,7 +1093,10 @@ pub fn reduce(state: &mut LobbyState, event: &LobbyEvent) {
                 state.matchmaking = MatchmakingState::Idle;
             }
         }
-        LobbyEvent::Connected => state.status = LobbyStatus::Connected,
+        LobbyEvent::Connected => {
+            state.status = LobbyStatus::Connected;
+            state.server_not_answering = false;
+        }
         LobbyEvent::HostPrepared { title } => state.host_prefill = Some(title.clone()),
         LobbyEvent::HostPrefillCleared => state.host_prefill = None,
         LobbyEvent::GamesUpdated { games } => state.games = games.clone(),
@@ -1243,6 +1255,7 @@ pub fn reduce(state: &mut LobbyState, event: &LobbyEvent) {
         }
         LobbyEvent::Disconnected => {
             state.status = LobbyStatus::Disconnected;
+            state.server_not_answering = false;
             state.games.clear();
             state.live_games.clear();
             // A running game outlives a full disconnect as it outlives a
@@ -1996,6 +2009,26 @@ mod tests {
 
         reduce(&mut state, &LobbyEvent::Connecting);
         assert_eq!(state.unavailable, None);
+    }
+
+    #[test]
+    fn a_server_error_is_shown_until_the_next_attempt_ends_otherwise() {
+        for after in [
+            LobbyEvent::Connecting,
+            LobbyEvent::Connected,
+            LobbyEvent::Disconnected,
+        ] {
+            let mut state = LobbyState::default();
+            reduce(&mut state, &LobbyEvent::Connecting);
+            assert!(!state.server_not_answering);
+
+            reduce(&mut state, &LobbyEvent::ServerNotAnswering);
+            assert_eq!(state.status, LobbyStatus::Connecting);
+            assert!(state.server_not_answering);
+
+            reduce(&mut state, &after);
+            assert!(!state.server_not_answering, "after {after:?}");
+        }
     }
 
     #[test]

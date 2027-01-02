@@ -674,6 +674,37 @@ pub(crate) fn os_language() -> String {
     String::new()
 }
 
+/// Why [`fetch_access_url`] got no URL.
+#[derive(Debug)]
+pub(crate) struct AccessError {
+    message: String,
+    /// The access service answered with an HTTP 5xx. Read by the lobby
+    /// connection, which Android is not built with.
+    #[cfg_attr(target_os = "android", allow(dead_code))]
+    pub(crate) server_error: bool,
+}
+
+impl std::fmt::Display for AccessError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.message)
+    }
+}
+
+impl From<String> for AccessError {
+    fn from(message: String) -> Self {
+        Self {
+            message,
+            server_error: false,
+        }
+    }
+}
+
+impl From<AccessError> for String {
+    fn from(error: AccessError) -> Self {
+        error.message
+    }
+}
+
 /// Ask the FAF user API for a verified WebSocket access URL. Shared by the
 /// lobby (`/lobby/access`) and replay (`/replay/access`) clients: both return
 /// `{"accessUrl": "wss://…"}` (or the JSON:API-nested form) for a bearer token.
@@ -682,7 +713,7 @@ pub(crate) async fn fetch_access_url(
     user_api_base: &str,
     path: &str,
     token: &str,
-) -> Result<String, String> {
+) -> Result<String, AccessError> {
     let resp = http
         .get(format!("{user_api_base}{path}"))
         .bearer_auth(token)
@@ -702,12 +733,15 @@ pub(crate) async fn fetch_access_url(
         // This error is logged by connection supervisors. Do not echo an
         // untrusted proxy/server body into local diagnostics; the status and
         // endpoint are enough to act on, and bodies can contain internal data.
-        return Err(format!("{path} returned {status}"));
+        return Err(AccessError {
+            message: format!("{path} returned {status}"),
+            server_error: status.is_server_error(),
+        });
     }
 
     let value: Value = serde_json::from_str(&body).map_err(|e| format!("invalid JSON: {e}"))?;
     extract_access_url(&value, region::active())
-        .ok_or_else(|| "response had no accessUrl".to_string())
+        .ok_or_else(|| "response had no accessUrl".to_string().into())
 }
 
 /// Pull `accessUrl` out of an `/…/access` response (top-level or JSON:API), as

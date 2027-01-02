@@ -5391,7 +5391,12 @@ export type LobbyCommand = { type: "connect" } | { type: "join"; payload: {
 	action: ModeratorAction,
 } } | { type: "disconnect" };
 
-export type LobbyEvent = { type: "connecting" } | { type: "connected" } |
+export type LobbyEvent = { type: "connecting" } |
+/**
+ *  [`Self::Connecting`] again, because the server answered the last
+ *  attempt with an error: see [`LobbyState::server_not_answering`].
+ */
+{ type: "serverNotAnswering" } | { type: "connected" } |
 /**
  *  This client has no lobby, with the reason: see
  *  [`LobbyState::unavailable`].
@@ -5539,6 +5544,12 @@ export type LobbyState = {
 	 *  lobby stays disconnected and the way to connect is not offered.
 	 */
 	unavailable: LobbyUnavailable | null,
+	/**
+	 *  The last attempt to connect got a server error (an HTTP 5xx) instead of
+	 *  a connection, and the client is trying again. FAF's side is down, which
+	 *  "connecting" alone made look like a broken client.
+	 */
+	serverNotAnswering: boolean,
 };
 
 export type LobbyStatus = "disconnected" | "connecting" | "connected";

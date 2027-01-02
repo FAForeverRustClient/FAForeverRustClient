@@ -64,6 +64,7 @@ pub struct PlayView {
     mode_focus: Vec<FocusHandle>,
     counts: [usize; 4],
     status: LobbyStatus,
+    server_not_answering: bool,
     join: JoinState,
     attempts: join::Attempts,
     games: Vec<Game>,
@@ -164,6 +165,7 @@ impl PlayView {
             mode_focus: MODES.iter().map(|_| cx.focus_handle()).collect(),
             counts: [0; 4],
             status: LobbyStatus::Disconnected,
+            server_not_answering: false,
             join: JoinState::Idle,
             attempts: join::Attempts::default(),
             games: Vec::new(),
@@ -286,8 +288,11 @@ impl PlayView {
                         self.mode = state.lobby.play_mode;
                         self.dirty_while_hidden = true;
                     }
-                    if self.status != state.lobby.status {
+                    if self.status != state.lobby.status
+                        || self.server_not_answering != state.lobby.server_not_answering
+                    {
                         self.status = state.lobby.status;
+                        self.server_not_answering = state.lobby.server_not_answering;
                         self.dirty_while_hidden = true;
                     }
                     (self.join != state.lobby.join).then(|| state.lobby.join.clone())
@@ -343,8 +348,11 @@ impl PlayView {
                     self.mode = state.lobby.play_mode;
                     ui_changed = true;
                 }
-                if self.status != state.lobby.status {
+                if self.status != state.lobby.status
+                    || self.server_not_answering != state.lobby.server_not_answering
+                {
                     self.status = state.lobby.status;
+                    self.server_not_answering = state.lobby.server_not_answering;
                     ui_changed = true;
                 }
                 if self.join != state.lobby.join {

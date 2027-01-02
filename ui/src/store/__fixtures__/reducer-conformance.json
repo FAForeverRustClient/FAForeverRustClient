@@ -12625,6 +12625,7 @@
               "ownerId": null
             },
             "playMode": "custom",
+            "serverNotAnswering": false,
             "status": "connecting",
             "unavailable": null,
             "vetoes": []
@@ -12659,6 +12660,7 @@
               "ownerId": null
             },
             "playMode": "custom",
+            "serverNotAnswering": false,
             "status": "connected",
             "unavailable": null,
             "vetoes": []
@@ -12701,6 +12703,7 @@
               "ownerId": null
             },
             "playMode": "custom",
+            "serverNotAnswering": false,
             "status": "connected",
             "unavailable": null,
             "vetoes": []
@@ -12743,6 +12746,7 @@
               "ownerId": null
             },
             "playMode": "custom",
+            "serverNotAnswering": false,
             "status": "connected",
             "unavailable": null,
             "vetoes": []
@@ -12777,6 +12781,7 @@
               "ownerId": null
             },
             "playMode": "custom",
+            "serverNotAnswering": false,
             "status": "connected",
             "unavailable": null,
             "vetoes": []
@@ -12819,6 +12824,7 @@
               "ownerId": null
             },
             "playMode": "custom",
+            "serverNotAnswering": false,
             "status": "connected",
             "unavailable": null,
             "vetoes": []
@@ -12863,6 +12869,7 @@
               "ownerId": null
             },
             "playMode": "custom",
+            "serverNotAnswering": false,
             "status": "connected",
             "unavailable": null,
             "vetoes": []
@@ -12897,6 +12904,7 @@
               "ownerId": null
             },
             "playMode": "custom",
+            "serverNotAnswering": false,
             "status": "connected",
             "unavailable": null,
             "vetoes": []
@@ -12931,6 +12939,7 @@
               "ownerId": null
             },
             "playMode": "custom",
+            "serverNotAnswering": false,
             "status": "disconnected",
             "unavailable": null,
             "vetoes": []
@@ -12965,6 +12974,7 @@
               "ownerId": null
             },
             "playMode": "custom",
+            "serverNotAnswering": false,
             "status": "disconnected",
             "unavailable": null,
             "vetoes": []
@@ -12999,6 +13009,7 @@
               "ownerId": null
             },
             "playMode": "custom",
+            "serverNotAnswering": false,
             "status": "disconnected",
             "unavailable": null,
             "vetoes": []
@@ -13038,6 +13049,7 @@
               "ownerId": null
             },
             "playMode": "custom",
+            "serverNotAnswering": false,
             "status": "connecting",
             "unavailable": null,
             "vetoes": []
@@ -13075,6 +13087,7 @@
               "ownerId": null
             },
             "playMode": "custom",
+            "serverNotAnswering": false,
             "status": "disconnected",
             "unavailable": "notInAndroidClient",
             "vetoes": []
@@ -13109,7 +13122,258 @@
               "ownerId": null
             },
             "playMode": "custom",
+            "serverNotAnswering": false,
             "status": "connecting",
+            "unavailable": null,
+            "vetoes": []
+          }
+        }
+      ]
+    },
+    {
+      "name": "a server error while connecting is shown until the lobby connects",
+      "steps": [
+        {
+          "event": {
+            "event": {
+              "type": "connecting"
+            },
+            "kind": "Lobby"
+          },
+          "expected": {
+            "availableAvatars": [],
+            "avatarListError": "",
+            "avatarListStatus": "idle",
+            "avatarSelectionError": "",
+            "avatarSelectionStatus": "idle",
+            "failedPops": {},
+            "games": [],
+            "hostPrefill": null,
+            "join": {
+              "type": "idle"
+            },
+            "liveGames": [],
+            "matchmakerQueues": [],
+            "matchmaking": {
+              "type": "idle"
+            },
+            "party": {
+              "members": [],
+              "ownerId": null
+            },
+            "playMode": "custom",
+            "serverNotAnswering": false,
+            "status": "connecting",
+            "unavailable": null,
+            "vetoes": []
+          }
+        },
+        {
+          "event": {
+            "event": {
+              "type": "serverNotAnswering"
+            },
+            "kind": "Lobby"
+          },
+          "expected": {
+            "availableAvatars": [],
+            "avatarListError": "",
+            "avatarListStatus": "idle",
+            "avatarSelectionError": "",
+            "avatarSelectionStatus": "idle",
+            "failedPops": {},
+            "games": [],
+            "hostPrefill": null,
+            "join": {
+              "type": "idle"
+            },
+            "liveGames": [],
+            "matchmakerQueues": [],
+            "matchmaking": {
+              "type": "idle"
+            },
+            "party": {
+              "members": [],
+              "ownerId": null
+            },
+            "playMode": "custom",
+            "serverNotAnswering": true,
+            "status": "connecting",
+            "unavailable": null,
+            "vetoes": []
+          }
+        },
+        {
+          "event": {
+            "event": {
+              "type": "connecting"
+            },
+            "kind": "Lobby"
+          },
+          "expected": {
+            "availableAvatars": [],
+            "avatarListError": "",
+            "avatarListStatus": "idle",
+            "avatarSelectionError": "",
+            "avatarSelectionStatus": "idle",
+            "failedPops": {},
+            "games": [],
+            "hostPrefill": null,
+            "join": {
+              "type": "idle"
+            },
+            "liveGames": [],
+            "matchmakerQueues": [],
+            "matchmaking": {
+              "type": "idle"
+            },
+            "party": {
+              "members": [],
+              "ownerId": null
+            },
+            "playMode": "custom",
+            "serverNotAnswering": false,
+            "status": "connecting",
+            "unavailable": null,
+            "vetoes": []
+          }
+        },
+        {
+          "event": {
+            "event": {
+              "type": "serverNotAnswering"
+            },
+            "kind": "Lobby"
+          },
+          "expected": {
+            "availableAvatars": [],
+            "avatarListError": "",
+            "avatarListStatus": "idle",
+            "avatarSelectionError": "",
+            "avatarSelectionStatus": "idle",
+            "failedPops": {},
+            "games": [],
+            "hostPrefill": null,
+            "join": {
+              "type": "idle"
+            },
+            "liveGames": [],
+            "matchmakerQueues": [],
+            "matchmaking": {
+              "type": "idle"
+            },
+            "party": {
+              "members": [],
+              "ownerId": null
+            },
+            "playMode": "custom",
+            "serverNotAnswering": true,
+            "status": "connecting",
+            "unavailable": null,
+            "vetoes": []
+          }
+        },
+        {
+          "event": {
+            "event": {
+              "type": "connected"
+            },
+            "kind": "Lobby"
+          },
+          "expected": {
+            "availableAvatars": [],
+            "avatarListError": "",
+            "avatarListStatus": "idle",
+            "avatarSelectionError": "",
+            "avatarSelectionStatus": "idle",
+            "failedPops": {},
+            "games": [],
+            "hostPrefill": null,
+            "join": {
+              "type": "idle"
+            },
+            "liveGames": [],
+            "matchmakerQueues": [],
+            "matchmaking": {
+              "type": "idle"
+            },
+            "party": {
+              "members": [],
+              "ownerId": null
+            },
+            "playMode": "custom",
+            "serverNotAnswering": false,
+            "status": "connected",
+            "unavailable": null,
+            "vetoes": []
+          }
+        },
+        {
+          "event": {
+            "event": {
+              "type": "serverNotAnswering"
+            },
+            "kind": "Lobby"
+          },
+          "expected": {
+            "availableAvatars": [],
+            "avatarListError": "",
+            "avatarListStatus": "idle",
+            "avatarSelectionError": "",
+            "avatarSelectionStatus": "idle",
+            "failedPops": {},
+            "games": [],
+            "hostPrefill": null,
+            "join": {
+              "type": "idle"
+            },
+            "liveGames": [],
+            "matchmakerQueues": [],
+            "matchmaking": {
+              "type": "idle"
+            },
+            "party": {
+              "members": [],
+              "ownerId": null
+            },
+            "playMode": "custom",
+            "serverNotAnswering": true,
+            "status": "connecting",
+            "unavailable": null,
+            "vetoes": []
+          }
+        },
+        {
+          "event": {
+            "event": {
+              "type": "disconnected"
+            },
+            "kind": "Lobby"
+          },
+          "expected": {
+            "availableAvatars": [],
+            "avatarListError": "",
+            "avatarListStatus": "idle",
+            "avatarSelectionError": "",
+            "avatarSelectionStatus": "idle",
+            "failedPops": {},
+            "games": [],
+            "hostPrefill": null,
+            "join": {
+              "type": "idle"
+            },
+            "liveGames": [],
+            "matchmakerQueues": [],
+            "matchmaking": {
+              "type": "idle"
+            },
+            "party": {
+              "members": [],
+              "ownerId": null
+            },
+            "playMode": "custom",
+            "serverNotAnswering": false,
+            "status": "disconnected",
             "unavailable": null,
             "vetoes": []
           }
@@ -13148,6 +13412,7 @@
               "ownerId": null
             },
             "playMode": "custom",
+            "serverNotAnswering": false,
             "status": "connected",
             "unavailable": null,
             "vetoes": []
@@ -13193,6 +13458,7 @@
               "ownerId": null
             },
             "playMode": "custom",
+            "serverNotAnswering": false,
             "status": "connected",
             "unavailable": null,
             "vetoes": []
@@ -13238,6 +13504,7 @@
               "ownerId": null
             },
             "playMode": "custom",
+            "serverNotAnswering": false,
             "status": "connected",
             "unavailable": null,
             "vetoes": []
@@ -13275,6 +13542,7 @@
               "ownerId": null
             },
             "playMode": "custom",
+            "serverNotAnswering": false,
             "status": "connected",
             "unavailable": null,
             "vetoes": []
@@ -13309,6 +13577,7 @@
               "ownerId": null
             },
             "playMode": "custom",
+            "serverNotAnswering": false,
             "status": "connected",
             "unavailable": null,
             "vetoes": []
@@ -13358,6 +13627,7 @@
               "ownerId": null
             },
             "playMode": "custom",
+            "serverNotAnswering": false,
             "status": "connected",
             "unavailable": null,
             "vetoes": []
@@ -13397,6 +13667,7 @@
               "ownerId": null
             },
             "playMode": "custom",
+            "serverNotAnswering": false,
             "status": "connected",
             "unavailable": null,
             "vetoes": []
@@ -13436,6 +13707,7 @@
               "ownerId": null
             },
             "playMode": "custom",
+            "serverNotAnswering": false,
             "status": "connected",
             "unavailable": null,
             "vetoes": []
@@ -13485,6 +13757,7 @@
               "ownerId": null
             },
             "playMode": "custom",
+            "serverNotAnswering": false,
             "status": "connected",
             "unavailable": null,
             "vetoes": []
@@ -13519,6 +13792,7 @@
               "ownerId": null
             },
             "playMode": "custom",
+            "serverNotAnswering": false,
             "status": "connecting",
             "unavailable": null,
             "vetoes": []
@@ -13553,6 +13827,7 @@
               "ownerId": null
             },
             "playMode": "custom",
+            "serverNotAnswering": false,
             "status": "connected",
             "unavailable": null,
             "vetoes": []
@@ -13604,6 +13879,7 @@
               "ownerId": null
             },
             "playMode": "custom",
+            "serverNotAnswering": false,
             "status": "connected",
             "unavailable": null,
             "vetoes": []
@@ -13638,6 +13914,7 @@
               "ownerId": null
             },
             "playMode": "custom",
+            "serverNotAnswering": false,
             "status": "connecting",
             "unavailable": null,
             "vetoes": []
@@ -13672,6 +13949,7 @@
               "ownerId": null
             },
             "playMode": "custom",
+            "serverNotAnswering": false,
             "status": "connected",
             "unavailable": null,
             "vetoes": []
@@ -13717,6 +13995,7 @@
               "ownerId": null
             },
             "playMode": "custom",
+            "serverNotAnswering": false,
             "status": "connected",
             "unavailable": null,
             "vetoes": []
@@ -13754,6 +14033,7 @@
               "ownerId": null
             },
             "playMode": "custom",
+            "serverNotAnswering": false,
             "status": "connected",
             "unavailable": null,
             "vetoes": []
@@ -13791,6 +14071,7 @@
               "ownerId": null
             },
             "playMode": "custom",
+            "serverNotAnswering": false,
             "status": "connecting",
             "unavailable": null,
             "vetoes": []
@@ -13825,6 +14106,7 @@
               "ownerId": null
             },
             "playMode": "custom",
+            "serverNotAnswering": false,
             "status": "connecting",
             "unavailable": null,
             "vetoes": []
@@ -13864,6 +14146,7 @@
               "ownerId": null
             },
             "playMode": "custom",
+            "serverNotAnswering": false,
             "status": "connected",
             "unavailable": null,
             "vetoes": []
@@ -13909,6 +14192,7 @@
               "ownerId": null
             },
             "playMode": "custom",
+            "serverNotAnswering": false,
             "status": "connected",
             "unavailable": null,
             "vetoes": []
@@ -13949,6 +14233,7 @@
               "ownerId": null
             },
             "playMode": "custom",
+            "serverNotAnswering": false,
             "status": "connected",
             "unavailable": null,
             "vetoes": []
@@ -13997,6 +14282,7 @@
               "ownerId": null
             },
             "playMode": "custom",
+            "serverNotAnswering": false,
             "status": "connected",
             "unavailable": null,
             "vetoes": []
@@ -14044,6 +14330,7 @@
               "ownerId": null
             },
             "playMode": "custom",
+            "serverNotAnswering": false,
             "status": "connected",
             "unavailable": null,
             "vetoes": []
@@ -14078,6 +14365,7 @@
               "ownerId": null
             },
             "playMode": "custom",
+            "serverNotAnswering": false,
             "status": "connected",
             "unavailable": null,
             "vetoes": []
@@ -14123,6 +14411,7 @@
               "ownerId": null
             },
             "playMode": "custom",
+            "serverNotAnswering": false,
             "status": "connected",
             "unavailable": null,
             "vetoes": []
@@ -14160,6 +14449,7 @@
               "ownerId": null
             },
             "playMode": "custom",
+            "serverNotAnswering": false,
             "status": "connected",
             "unavailable": null,
             "vetoes": []
@@ -14197,6 +14487,7 @@
               "ownerId": null
             },
             "playMode": "custom",
+            "serverNotAnswering": false,
             "status": "connected",
             "unavailable": null,
             "vetoes": []
@@ -14231,6 +14522,7 @@
               "ownerId": null
             },
             "playMode": "custom",
+            "serverNotAnswering": false,
             "status": "connected",
             "unavailable": null,
             "vetoes": []
@@ -14270,6 +14562,7 @@
               "ownerId": null
             },
             "playMode": "custom",
+            "serverNotAnswering": false,
             "status": "connected",
             "unavailable": null,
             "vetoes": []
@@ -14315,6 +14608,7 @@
               "ownerId": null
             },
             "playMode": "custom",
+            "serverNotAnswering": false,
             "status": "connected",
             "unavailable": null,
             "vetoes": []
@@ -14390,6 +14684,7 @@
               "ownerId": null
             },
             "playMode": "custom",
+            "serverNotAnswering": false,
             "status": "connected",
             "unavailable": null,
             "vetoes": []
@@ -14449,6 +14744,7 @@
               "ownerId": null
             },
             "playMode": "custom",
+            "serverNotAnswering": false,
             "status": "connected",
             "unavailable": null,
             "vetoes": []
@@ -14513,6 +14809,7 @@
               "ownerId": null
             },
             "playMode": "custom",
+            "serverNotAnswering": false,
             "status": "connected",
             "unavailable": null,
             "vetoes": []
@@ -14553,6 +14850,7 @@
               "ownerId": null
             },
             "playMode": "custom",
+            "serverNotAnswering": false,
             "status": "connected",
             "unavailable": null,
             "vetoes": []
@@ -14598,6 +14896,7 @@
               "ownerId": null
             },
             "playMode": "custom",
+            "serverNotAnswering": false,
             "status": "connected",
             "unavailable": null,
             "vetoes": []
@@ -14645,6 +14944,7 @@
               "ownerId": null
             },
             "playMode": "custom",
+            "serverNotAnswering": false,
             "status": "connected",
             "unavailable": null,
             "vetoes": []
@@ -14682,6 +14982,7 @@
               "ownerId": null
             },
             "playMode": "custom",
+            "serverNotAnswering": false,
             "status": "connected",
             "unavailable": null,
             "vetoes": []
@@ -14721,6 +15022,7 @@
               "ownerId": null
             },
             "playMode": "custom",
+            "serverNotAnswering": false,
             "status": "connected",
             "unavailable": null,
             "vetoes": []
@@ -14763,6 +15065,7 @@
               "ownerId": null
             },
             "playMode": "custom",
+            "serverNotAnswering": false,
             "status": "connected",
             "unavailable": null,
             "vetoes": []
@@ -14825,6 +15128,7 @@
               "ownerId": null
             },
             "playMode": "custom",
+            "serverNotAnswering": false,
             "status": "connected",
             "unavailable": null,
             "vetoes": []
@@ -14859,6 +15163,7 @@
               "ownerId": null
             },
             "playMode": "custom",
+            "serverNotAnswering": false,
             "status": "connected",
             "unavailable": null,
             "vetoes": []
@@ -14959,6 +15264,7 @@
               "ownerId": null
             },
             "playMode": "custom",
+            "serverNotAnswering": false,
             "status": "disconnected",
             "unavailable": null,
             "vetoes": []
@@ -15044,6 +15350,7 @@
               "ownerId": null
             },
             "playMode": "custom",
+            "serverNotAnswering": false,
             "status": "disconnected",
             "unavailable": null,
             "vetoes": []
@@ -15147,6 +15454,7 @@
               "ownerId": null
             },
             "playMode": "custom",
+            "serverNotAnswering": false,
             "status": "disconnected",
             "unavailable": null,
             "vetoes": []
@@ -15181,6 +15489,7 @@
               "ownerId": null
             },
             "playMode": "custom",
+            "serverNotAnswering": false,
             "status": "disconnected",
             "unavailable": null,
             "vetoes": []
@@ -15243,6 +15552,7 @@
               "ownerId": null
             },
             "playMode": "custom",
+            "serverNotAnswering": false,
             "status": "disconnected",
             "unavailable": null,
             "vetoes": []
@@ -15302,6 +15612,7 @@
               "ownerId": null
             },
             "playMode": "custom",
+            "serverNotAnswering": false,
             "status": "disconnected",
             "unavailable": null,
             "vetoes": []
@@ -15364,6 +15675,7 @@
               "ownerId": null
             },
             "playMode": "custom",
+            "serverNotAnswering": false,
             "status": "disconnected",
             "unavailable": null,
             "vetoes": []
@@ -15428,6 +15740,7 @@
               "ownerId": null
             },
             "playMode": "custom",
+            "serverNotAnswering": false,
             "status": "disconnected",
             "unavailable": null,
             "vetoes": []
@@ -15491,6 +15804,7 @@
               "ownerId": null
             },
             "playMode": "custom",
+            "serverNotAnswering": false,
             "status": "disconnected",
             "unavailable": null,
             "vetoes": []
@@ -15556,6 +15870,7 @@
               "ownerId": null
             },
             "playMode": "custom",
+            "serverNotAnswering": false,
             "status": "disconnected",
             "unavailable": null,
             "vetoes": []
@@ -15602,6 +15917,7 @@
               "ownerId": null
             },
             "playMode": "custom",
+            "serverNotAnswering": false,
             "status": "connecting",
             "unavailable": null,
             "vetoes": []
@@ -15661,6 +15977,7 @@
               "ownerId": null
             },
             "playMode": "custom",
+            "serverNotAnswering": false,
             "status": "connecting",
             "unavailable": null,
             "vetoes": []
@@ -15703,6 +16020,7 @@
               "ownerId": null
             },
             "playMode": "matchmaking",
+            "serverNotAnswering": false,
             "status": "disconnected",
             "unavailable": null,
             "vetoes": []
@@ -15737,6 +16055,7 @@
               "ownerId": null
             },
             "playMode": "matchmaking",
+            "serverNotAnswering": false,
             "status": "connected",
             "unavailable": null,
             "vetoes": []
@@ -15771,6 +16090,7 @@
               "ownerId": null
             },
             "playMode": "matchmaking",
+            "serverNotAnswering": false,
             "status": "disconnected",
             "unavailable": null,
             "vetoes": []
@@ -15810,6 +16130,7 @@
               "ownerId": null
             },
             "playMode": "custom",
+            "serverNotAnswering": false,
             "status": "disconnected",
             "unavailable": null,
             "vetoes": []
@@ -15857,6 +16178,7 @@
               "ownerId": null
             },
             "playMode": "custom",
+            "serverNotAnswering": false,
             "status": "disconnected",
             "unavailable": null,
             "vetoes": []
@@ -15896,6 +16218,7 @@
               "ownerId": null
             },
             "playMode": "custom",
+            "serverNotAnswering": false,
             "status": "disconnected",
             "unavailable": null,
             "vetoes": []
@@ -15935,6 +16258,7 @@
               "ownerId": null
             },
             "playMode": "custom",
+            "serverNotAnswering": false,
             "status": "disconnected",
             "unavailable": null,
             "vetoes": []
@@ -15969,6 +16293,7 @@
               "ownerId": null
             },
             "playMode": "custom",
+            "serverNotAnswering": false,
             "status": "disconnected",
             "unavailable": null,
             "vetoes": []
@@ -45669,6 +45994,7 @@
               "ownerId": null
             },
             "playMode": "custom",
+            "serverNotAnswering": false,
             "status": "disconnected",
             "unavailable": null,
             "vetoes": []
@@ -45703,6 +46029,7 @@
               "ownerId": null
             },
             "playMode": "custom",
+            "serverNotAnswering": false,
             "status": "disconnected",
             "unavailable": null,
             "vetoes": []
@@ -76252,6 +76579,7 @@
               "ownerId": null
             },
             "playMode": "custom",
+            "serverNotAnswering": false,
             "status": "connected",
             "unavailable": null,
             "vetoes": []
@@ -76294,6 +76622,7 @@
               "ownerId": null
             },
             "playMode": "custom",
+            "serverNotAnswering": false,
             "status": "connected",
             "unavailable": null,
             "vetoes": []
@@ -76336,6 +76665,7 @@
               "ownerId": null
             },
             "playMode": "custom",
+            "serverNotAnswering": false,
             "status": "connected",
             "unavailable": null,
             "vetoes": []
@@ -76374,6 +76704,7 @@
               "ownerId": null
             },
             "playMode": "custom",
+            "serverNotAnswering": false,
             "status": "connected",
             "unavailable": null,
             "vetoes": []
@@ -76408,6 +76739,7 @@
               "ownerId": null
             },
             "playMode": "custom",
+            "serverNotAnswering": false,
             "status": "connecting",
             "unavailable": null,
             "vetoes": []
@@ -76442,6 +76774,7 @@
               "ownerId": null
             },
             "playMode": "custom",
+            "serverNotAnswering": false,
             "status": "connected",
             "unavailable": null,
             "vetoes": []
@@ -76484,6 +76817,7 @@
               "ownerId": null
             },
             "playMode": "custom",
+            "serverNotAnswering": false,
             "status": "connected",
             "unavailable": null,
             "vetoes": []
@@ -76556,6 +76890,7 @@
               "ownerId": null
             },
             "playMode": "custom",
+            "serverNotAnswering": false,
             "status": "connected",
             "unavailable": null,
             "vetoes": []
@@ -76609,6 +76944,7 @@
               "ownerId": null
             },
             "playMode": "custom",
+            "serverNotAnswering": false,
             "status": "connecting",
             "unavailable": null,
             "vetoes": []
@@ -76662,6 +76998,7 @@
               "ownerId": null
             },
             "playMode": "custom",
+            "serverNotAnswering": false,
             "status": "connecting",
             "unavailable": null,
             "vetoes": []
@@ -76715,6 +77052,7 @@
               "ownerId": null
             },
             "playMode": "custom",
+            "serverNotAnswering": false,
             "status": "connected",
             "unavailable": null,
             "vetoes": []
@@ -76749,6 +77087,7 @@
               "ownerId": null
             },
             "playMode": "custom",
+            "serverNotAnswering": false,
             "status": "connected",
             "unavailable": null,
             "vetoes": []
@@ -76783,6 +77122,7 @@
               "ownerId": null
             },
             "playMode": "custom",
+            "serverNotAnswering": false,
             "status": "connected",
             "unavailable": null,
             "vetoes": []
@@ -76822,6 +77162,7 @@
               "ownerId": null
             },
             "playMode": "custom",
+            "serverNotAnswering": false,
             "status": "connected",
             "unavailable": null,
             "vetoes": []
@@ -76961,6 +77302,7 @@
               "ownerId": null
             },
             "playMode": "custom",
+            "serverNotAnswering": false,
             "status": "connected",
             "unavailable": null,
             "vetoes": []
@@ -77104,6 +77446,7 @@
               "ownerId": null
             },
             "playMode": "custom",
+            "serverNotAnswering": false,
             "status": "connected",
             "unavailable": null,
             "vetoes": []
@@ -77244,6 +77587,7 @@
               "ownerId": null
             },
             "playMode": "custom",
+            "serverNotAnswering": false,
             "status": "connected",
             "unavailable": null,
             "vetoes": []
@@ -77387,6 +77731,7 @@
               "ownerId": null
             },
             "playMode": "custom",
+            "serverNotAnswering": false,
             "status": "connected",
             "unavailable": null,
             "vetoes": []
@@ -77498,6 +77843,7 @@
               "ownerId": null
             },
             "playMode": "custom",
+            "serverNotAnswering": false,
             "status": "connecting",
             "unavailable": null,
             "vetoes": []
@@ -77613,6 +77959,7 @@
               "ownerId": null
             },
             "playMode": "custom",
+            "serverNotAnswering": false,
             "status": "connecting",
             "unavailable": null,
             "vetoes": []
@@ -77647,6 +77994,7 @@
               "ownerId": null
             },
             "playMode": "custom",
+            "serverNotAnswering": false,
             "status": "disconnected",
             "unavailable": null,
             "vetoes": []
@@ -77686,6 +78034,7 @@
               "ownerId": null
             },
             "playMode": "custom",
+            "serverNotAnswering": false,
             "status": "connected",
             "unavailable": null,
             "vetoes": []
@@ -77758,6 +78107,7 @@
               "ownerId": 7
             },
             "playMode": "custom",
+            "serverNotAnswering": false,
             "status": "connected",
             "unavailable": null,
             "vetoes": []
@@ -77817,6 +78167,7 @@
               "ownerId": 7
             },
             "playMode": "custom",
+            "serverNotAnswering": false,
             "status": "connected",
             "unavailable": null,
             "vetoes": [
@@ -77888,6 +78239,7 @@
               "ownerId": 7
             },
             "playMode": "custom",
+            "serverNotAnswering": false,
             "status": "connected",
             "unavailable": null,
             "vetoes": [
@@ -77944,6 +78296,7 @@
               "ownerId": 7
             },
             "playMode": "custom",
+            "serverNotAnswering": false,
             "status": "connecting",
             "unavailable": null,
             "vetoes": [
@@ -78000,6 +78353,7 @@
               "ownerId": 7
             },
             "playMode": "custom",
+            "serverNotAnswering": false,
             "status": "connected",
             "unavailable": null,
             "vetoes": [
@@ -78062,6 +78416,7 @@
               "ownerId": 7
             },
             "playMode": "custom",
+            "serverNotAnswering": false,
             "status": "connected",
             "unavailable": null,
             "vetoes": [
@@ -78113,6 +78468,7 @@
               "ownerId": 7
             },
             "playMode": "custom",
+            "serverNotAnswering": false,
             "status": "connected",
             "unavailable": null,
             "vetoes": []
@@ -78164,6 +78520,7 @@
               "ownerId": 7
             },
             "playMode": "custom",
+            "serverNotAnswering": false,
             "status": "connected",
             "unavailable": null,
             "vetoes": [
@@ -78204,6 +78561,7 @@
               "ownerId": null
             },
             "playMode": "custom",
+            "serverNotAnswering": false,
             "status": "disconnected",
             "unavailable": null,
             "vetoes": []
@@ -78243,6 +78601,7 @@
               "ownerId": null
             },
             "playMode": "custom",
+            "serverNotAnswering": false,
             "status": "disconnected",
             "unavailable": null,
             "vetoes": []
@@ -78280,6 +78639,7 @@
               "ownerId": null
             },
             "playMode": "custom",
+            "serverNotAnswering": false,
             "status": "disconnected",
             "unavailable": null,
             "vetoes": []
@@ -78314,6 +78674,7 @@
               "ownerId": null
             },
             "playMode": "custom",
+            "serverNotAnswering": false,
             "status": "disconnected",
             "unavailable": null,
             "vetoes": []
@@ -78351,6 +78712,7 @@
               "ownerId": null
             },
             "playMode": "custom",
+            "serverNotAnswering": false,
             "status": "disconnected",
             "unavailable": null,
             "vetoes": []
@@ -78385,6 +78747,7 @@
               "ownerId": null
             },
             "playMode": "custom",
+            "serverNotAnswering": false,
             "status": "disconnected",
             "unavailable": null,
             "vetoes": []
@@ -78432,6 +78795,7 @@
               "ownerId": null
             },
             "playMode": "custom",
+            "serverNotAnswering": false,
             "status": "disconnected",
             "unavailable": null,
             "vetoes": []
@@ -78471,6 +78835,7 @@
               "ownerId": null
             },
             "playMode": "custom",
+            "serverNotAnswering": false,
             "status": "disconnected",
             "unavailable": null,
             "vetoes": []
@@ -78513,6 +78878,7 @@
               "ownerId": null
             },
             "playMode": "custom",
+            "serverNotAnswering": false,
             "status": "disconnected",
             "unavailable": null,
             "vetoes": []
@@ -78555,6 +78921,7 @@
               "ownerId": null
             },
             "playMode": "custom",
+            "serverNotAnswering": false,
             "status": "disconnected",
             "unavailable": null,
             "vetoes": []
@@ -78589,6 +78956,7 @@
               "ownerId": null
             },
             "playMode": "custom",
+            "serverNotAnswering": false,
             "status": "disconnected",
             "unavailable": null,
             "vetoes": []
@@ -108942,6 +109310,7 @@
         "ownerId": null
       },
       "playMode": "custom",
+      "serverNotAnswering": false,
       "status": "disconnected",
       "unavailable": null,
       "vetoes": []
