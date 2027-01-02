@@ -10,25 +10,28 @@
 //! [`map_analysis`] draws them, one picture per layer and one for the reclaim,
 //! each the size of the map.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io::Read;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use faf_domain::native::{MapAnalysis, MapLayerPicture, ReclaimPicture};
-use faf_domain::protocol::blueprint::parse_blueprint;
+use faf_domain::protocol::blueprint::{parse_blueprint, LuaTable};
 use faf_domain::protocol::map_bounds::PlayableBounds;
 use faf_domain::protocol::map_reclaim::{
-    prop_key, prop_value, summarize_reclaim, PropValue, ReclaimSummary,
+    placed_wrecks, prop_key, prop_kind, prop_value, summarize_reclaim, wreck_value, PropValue,
+    ReclaimKind, ReclaimSummary, Reclaimable, WreckValue,
 };
 use faf_domain::protocol::navigation::{self, NavGrid, Resource};
-use faf_domain::protocol::scmap::{parse_scmap, ScmapTerrain};
+use faf_domain::protocol::scmap::{parse_scmap, ScmapProp, ScmapTerrain};
 
 /// The largest `.scmap` read. An 81 km map is a few hundred megabytes; more
 /// is not a map.
 const MAX_SCMAP_BYTES: u64 = 768 * 1024 * 1024;
 /// A prop blueprint is a few kilobytes.
 const MAX_PROP_BYTES: u64 = 256 * 1024;
+/// A unit blueprint is a few dozen kilobytes.
+const MAX_UNIT_BYTES: u64 = 1024 * 1024;
 /// The pictures are at most this many pixels a side: one per ogrid up to a
 /// 20 km map, and every second or fourth ogrid on larger ones.
 const MAX_PICTURE_SIDE: u32 = 1024;
@@ -49,9 +52,10 @@ pub struct MapAreas {
     pub layers: Vec<NavGrid>,
     /// By slot.
     pub starts: Vec<StartPosition>,
+    /// What the props are worth, without the wrecks.
     pub reclaim: ReclaimSummary,
-    /// Whether the map places wrecks of units, which `reclaim` leaves out.
-    pub wrecks: bool,
+    /// Every prop and wreck that is worth something, one by one.
+    pub reclaimables: Vec<Reclaimable>,
 }
 
 /// Where the player in a lobby slot starts, in ogrids.
@@ -97,9 +101,31 @@ pub fn map_areas(folder_name: &str, game_path: &str) -> Result<MapAreas, String>
     let terrain = parse_scmap(&bytes)?;
     drop(bytes);
 
-    let values = prop_values(game_path);
+    let mut values = HashMap::clone(&prop_values(game_path));
+    if let Some(folder) = map.scmap.parent() {
+        read_own_props(folder, &terrain.props, &mut values);
+    }
+    let wrecks = wrecks(&terrain, &map.save, game_path);
     let (width, height) = (terrain.width, terrain.height);
-    let bounds = map.playable_bounds;
+    let bounds = map.starting_bounds;
+    let inside = |x: f32, z: f32| match bounds {
+        Some(bounds) => bounds.contains(x, z),
+        None => (0. ..=width as f32).contains(&x) && (0. ..=height as f32).contains(&z),
+    };
+    let props = terrain.props.iter().filter_map(|prop| {
+        let key = prop_key(&prop.blueprint);
+        Some(Reclaimable {
+            kind: prop_kind(&key),
+            x: prop.x,
+            z: prop.z,
+            value: *values.get(&key)?,
+        })
+    });
+    let reclaimables = props
+        .chain(wrecks)
+        .filter(|thing| inside(thing.x, thing.z))
+        .filter(|thing| thing.value != PropValue::default())
+        .collect();
     let (mesh, reclaim) = analyze_terrain(terrain, bounds, &map.save, &values);
 
     let mut layers = vec![mesh.land];
@@ -128,34 +154,88 @@ pub fn map_areas(folder_name: &str, game_path: &str) -> Result<MapAreas, String>
         layers,
         starts,
         reclaim,
-        wrecks: has_wrecks(&map.save),
+        reclaimables,
     })
 }
 
-/// Whether an army in a `_save.lua` has units in its `WRECKAGE` group, which
-/// the game turns into wrecks as the map loads. Most maps carry the group
-/// empty.
-fn has_wrecks(save: &str) -> bool {
-    const GROUP: &str = "['WRECKAGE'] = GROUP {";
-    save.match_indices(GROUP).any(|(at, _)| {
-        let mut depth = 1_i32;
-        for line in save[at + GROUP.len()..].lines() {
-            if line.trim_start().starts_with("type = '") {
-                return true;
-            }
-            for byte in line.bytes() {
-                match byte {
-                    b'{' => depth += 1,
-                    b'}' => depth -= 1,
-                    _ => {}
+/// The wrecks the map places, with what the install's units are worth.
+fn wrecks(terrain: &ScmapTerrain, save: &str, game_path: &str) -> Vec<Reclaimable> {
+    let placed = placed_wrecks(save);
+    if placed.is_empty() {
+        return Vec::new();
+    }
+    let units: HashSet<&str> = placed.iter().map(|wreck| wreck.unit.as_str()).collect();
+    let values = unit_wrecks(game_path, &units);
+    placed
+        .iter()
+        .filter_map(|wreck| {
+            let value = values.get(&wreck.unit)?;
+            let corner = |at: f32, side: u32| (at.max(0.) as u32).min(side);
+            let ground = terrain.height_at(
+                corner(wreck.x, terrain.width),
+                corner(wreck.z, terrain.height),
+            );
+            let in_water = terrain.water_elevation.is_some_and(|water| water > ground);
+            Some(Reclaimable {
+                kind: ReclaimKind::Wreck,
+                x: wreck.x,
+                z: wreck.z,
+                value: value.at(in_water),
+            })
+        })
+        .collect()
+}
+
+/// What the wrecks of `units` are worth, from the unit blueprints of the
+/// original game with FAF's over them.
+fn unit_wrecks(game_path: &str, units: &HashSet<&str>) -> HashMap<String, WreckValue> {
+    let mut values = HashMap::new();
+    for archive in archives(game_path, "units") {
+        let read = read_blueprints(&archive, |name| {
+            let file = name.rsplit('/').next()?;
+            let unit = file.strip_suffix("_unit.bp")?;
+            units.contains(unit).then(|| unit.to_owned())
+        });
+        match read {
+            Ok(blueprints) => {
+                for (unit, blueprint) in blueprints {
+                    if let Some(value) = wreck_value(&blueprint) {
+                        values.insert(unit, value);
+                    }
                 }
             }
-            if depth <= 0 {
-                return false;
+            Err(error) => {
+                tracing::warn!(archive = %archive.display(), %error, "could not read unit costs");
             }
         }
-        false
-    })
+    }
+    values
+}
+
+/// The values of the props the map brings along itself, which it names by its
+/// own folder: `/maps/<folder>/env/...`.
+fn read_own_props(folder: &Path, props: &[ScmapProp], values: &mut HashMap<String, PropValue>) {
+    let keys: HashSet<String> = props
+        .iter()
+        .map(|prop| prop_key(&prop.blueprint))
+        .filter(|key| key.starts_with("maps/") && !values.contains_key(key))
+        .collect();
+    for key in keys {
+        let Some(path) = key.splitn(3, '/').nth(2) else {
+            continue;
+        };
+        if path
+            .split('/')
+            .any(|part| part == ".." || part.contains(':'))
+        {
+            continue;
+        }
+        let path = folder.join(path);
+        let read = super::metadata_file::read_bounded_to_string_lossy(&path, MAX_PROP_BYTES);
+        if let Some(blueprint) = read.ok().and_then(|text| parse_blueprint(&text).ok()) {
+            values.insert(key, prop_value(&blueprint));
+        }
+    }
 }
 
 /// The mesh and the reclaim of `terrain`, leaving out every resource and prop
@@ -272,19 +352,20 @@ fn prop_values(game_path: &str) -> Arc<HashMap<String, PropValue>> {
             return values.clone();
         }
     }
-    let retail = super::game_updater::find_retail_install();
-    let install = super::unit_icons::install_dir_of(game_path);
     let mut values = HashMap::new();
-    // The base game first, then FAF's copies over it.
-    for archive in [
-        retail.map(|dir| dir.join("gamedata").join("env.scd")),
-        install.map(|dir| dir.join("gamedata").join("env.nx2")),
-    ]
-    .into_iter()
-    .flatten()
-    {
-        if let Err(error) = read_prop_archive(&archive, &mut values) {
-            tracing::warn!(archive = %archive.display(), %error, "could not read prop values");
+    for archive in archives(game_path, "env") {
+        let read = read_blueprints(&archive, |name| {
+            name.ends_with("_prop.bp").then(|| name.to_owned())
+        });
+        match read {
+            Ok(blueprints) => values.extend(
+                blueprints
+                    .into_iter()
+                    .map(|(key, blueprint)| (key, prop_value(&blueprint))),
+            ),
+            Err(error) => {
+                tracing::warn!(archive = %archive.display(), %error, "could not read prop values");
+            }
         }
     }
     let values = Arc::new(values);
@@ -292,12 +373,28 @@ fn prop_values(game_path: &str) -> Arc<HashMap<String, PropValue>> {
     values
 }
 
-fn read_prop_archive(
+/// The game's archive `name`: the original game's first, then FAF's copy, whose
+/// files go over it.
+fn archives(game_path: &str, name: &str) -> Vec<PathBuf> {
+    let retail = super::game_updater::find_retail_install();
+    let install = super::unit_icons::install_dir_of(game_path);
+    [
+        retail.map(|dir| dir.join("gamedata").join(format!("{name}.scd"))),
+        install.map(|dir| dir.join("gamedata").join(format!("{name}.nx2"))),
+    ]
+    .into_iter()
+    .flatten()
+    .collect()
+}
+
+/// The blueprints in `archive` whose path ([`prop_key`]) `wanted` gives a name.
+fn read_blueprints(
     archive: &Path,
-    values: &mut HashMap<String, PropValue>,
-) -> Result<(), String> {
+    wanted: impl Fn(&str) -> Option<String>,
+) -> Result<Vec<(String, LuaTable)>, String> {
     let file = std::fs::File::open(archive).map_err(|e| e.to_string())?;
     let mut zip = zip::ZipArchive::new(std::io::BufReader::new(file)).map_err(|e| e.to_string())?;
+    let mut blueprints = Vec::new();
     for index in 0..zip.len() {
         let Ok(mut entry) = zip.by_index(index) else {
             continue;
@@ -305,8 +402,10 @@ fn read_prop_archive(
         let Ok(name) = entry.name() else {
             continue;
         };
-        let key = prop_key(&name);
-        if !key.ends_with("_prop.bp") || entry.size() > MAX_PROP_BYTES {
+        let Some(name) = wanted(&prop_key(&name)) else {
+            continue;
+        };
+        if entry.size() > MAX_UNIT_BYTES {
             continue;
         }
         let mut bytes = Vec::new();
@@ -314,10 +413,10 @@ fn read_prop_archive(
             continue;
         }
         if let Ok(blueprint) = parse_blueprint(&String::from_utf8_lossy(&bytes)) {
-            values.insert(key, prop_value(&blueprint));
+            blueprints.push((name, blueprint));
         }
     }
-    Ok(())
+    Ok(blueprints)
 }
 
 #[cfg(test)]
@@ -331,21 +430,6 @@ mod tests {
         assert_eq!(region_colour(1)[3], 120);
         assert_eq!(hsl_to_rgb(0.0, 1.0, 0.5), [255, 0, 0]);
         assert_eq!(hsl_to_rgb(120.0, 1.0, 0.5), [0, 255, 0]);
-    }
-
-    #[test]
-    fn only_a_wreckage_group_with_units_in_it_places_wrecks() {
-        let save = |units: &str| {
-            format!(
-                "['WRECKAGE'] = GROUP {{\n  Units = {{\n{units}  }},\n}},\n\
-                 ['INITIAL'] = GROUP {{\n  ['UNIT_1'] = {{\n  type = 'ual0001',\n  }},\n}},\n"
-            )
-        };
-        assert!(!has_wrecks(&save("")));
-        assert!(has_wrecks(&save(
-            "  ['UNIT_63'] = {\n  type = 'urs0201',\n  },\n"
-        )));
-        assert!(!has_wrecks(""));
     }
 
     #[test]

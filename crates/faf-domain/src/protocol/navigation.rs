@@ -24,7 +24,8 @@ use super::scmap::ScmapTerrain;
 
 /// The largest height difference along an ogrid's side land units cross.
 pub const MAX_HEIGHT_DIFFERENCE: f32 = 0.75;
-/// The largest height difference that still looks level. Steeper ground up to
+/// The largest height difference that still counts as level enough to build
+/// on. Steeper ground up to
 /// [`MAX_HEIGHT_DIFFERENCE`] is what the FAF map editor's slope view paints
 /// yellow (`NonFlatHeight` in its `GenerateControlTex.cs`).
 pub const GENTLE_HEIGHT_DIFFERENCE: f32 = 0.3;
@@ -74,7 +75,7 @@ pub struct Resource {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Ground {
     Blocked,
-    /// Passable, but a slope.
+    /// Passable, but too uneven to build on.
     Steep,
     Open,
 }

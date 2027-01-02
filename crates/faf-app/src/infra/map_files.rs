@@ -37,6 +37,9 @@ pub(super) struct InstalledMap {
     pub(super) save: String,
     /// See [`MapFolderEntries::playable_bounds`].
     pub(super) playable_bounds: Option<PlayableBounds>,
+    /// What is played on as a game starts: the same, and also known for a map
+    /// whose script widens the area later.
+    pub(super) starting_bounds: Option<PlayableBounds>,
 }
 
 /// The area an active `SetPlayableArea` in the `_script.lua` at `path` names.
@@ -230,18 +233,23 @@ pub(super) fn installed_map(maps_dir: &Path, folder_name: &str) -> Result<Instal
     let scenario = parse_scenario_lua(&scenario);
     let save = read_lua(unique_path(&entries.saves, "_save.lua file")?)?;
     // The folder's one save is read already: the area is looked up in it.
-    let playable_bounds = entries.playable_bounds(
-        scenario.map_type.as_deref(),
-        scenario.width,
-        scenario.height,
-        script_area_name,
-        |_, name| named_area(&save, name),
-    );
+    let bounds_by = |area_name_in: fn(&Path) -> Option<String>| {
+        entries.playable_bounds(
+            scenario.map_type.as_deref(),
+            scenario.width,
+            scenario.height,
+            area_name_in,
+            |_, name| named_area(&save, name),
+        )
+    };
+    let playable_bounds = bounds_by(script_area_name);
+    let starting_bounds = bounds_by(initial_script_area_name);
     Ok(InstalledMap {
         scmap,
         scenario,
         save,
         playable_bounds,
+        starting_bounds,
     })
 }
 
