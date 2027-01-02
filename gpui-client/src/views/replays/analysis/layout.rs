@@ -1,6 +1,6 @@
 //! The frame every Insights tab shares: the sizes of the dialog and its
-//! side navigation, a pane's heading and toolbar, table cards, empty states
-//! and the small player marks.
+//! side navigation, a pane's toolbar, table cards, empty states and the small
+//! player marks.
 
 use gpui_kit::component::button::ButtonVariants;
 use gpui_kit::prelude::*;
@@ -50,13 +50,9 @@ pub(super) fn content_height(window: &Window) -> f32 {
     (dialog_height(window) - HEADER_HEIGHT - 2. * CONTENT_PADDING).max(200.)
 }
 
-/// A tab's title with its tools on the right, over its contents.
-pub(super) fn tab_pane(
-    title: String,
-    tools: Option<AnyElement>,
-    body: impl IntoElement,
-    cx: &App,
-) -> AnyElement {
+/// A tab's contents under its tools. The navigation names the tab, so the
+/// contents carry no title.
+pub(super) fn tab_pane(tools: Option<AnyElement>, body: impl IntoElement, cx: &App) -> AnyElement {
     let colors = tokens(cx);
     div()
         .flex()
@@ -64,29 +60,21 @@ pub(super) fn tab_pane(
         .flex_1()
         .min_h_0()
         .gap(colors.space(3))
-        .child(pane_heading(title, tools, cx))
+        .children(tools.map(|tools| {
+            div()
+                .flex()
+                .flex_none()
+                .justify_end()
+                .min_h(px(32.))
+                .child(tools)
+        }))
         .child(body)
         .into_any_element()
 }
 
-pub(super) fn pane_heading(title: String, tools: Option<AnyElement>, cx: &App) -> Div {
-    let colors = tokens(cx);
-    div()
-        .flex()
-        .flex_none()
-        .flex_wrap()
-        .items_center()
-        .justify_between()
-        .gap(colors.space(3))
-        .min_h(px(32.))
-        .child(
-            div()
-                .flex_none()
-                .text_size(px(16.))
-                .font_weight(FontWeight::SEMIBOLD)
-                .child(title),
-        )
-        .children(tools)
+/// A table's column: its share of the row, so the columns spread evenly.
+pub(super) fn column(share: f32) -> Div {
+    div().w(relative(share)).min_w_0()
 }
 
 /// A rounded card for rows. `fill` gives it the rest of the pane, which a
@@ -165,25 +153,6 @@ pub(super) fn empty_state(icon_name: &str, text: String, cx: &App) -> Div {
         .child(div().max_w(px(460.)).text_center().child(text))
 }
 
-/// A muted line that explains what is under it.
-pub(super) fn info_note(icon_name: &str, text: String, cx: &App) -> Div {
-    let colors = tokens(cx);
-    div()
-        .flex()
-        .flex_none()
-        .items_start()
-        .gap(px(6.))
-        .text_size(px(12.))
-        .text_color(colors.muted)
-        .child(
-            div()
-                .pt(px(2.))
-                .flex_none()
-                .child(icon(icon_name).size(px(13.))),
-        )
-        .child(div().flex_1().min_w_0().child(text))
-}
-
 /// The dot in a player's in-game colour.
 pub(super) fn player_dot(color: Hsla, colors: &Tokens) -> Div {
     div()
@@ -219,10 +188,11 @@ pub(super) fn player_pill(
             div()
                 .flex()
                 .items_center()
+                .min_w_0()
                 .gap(px(6.))
                 .text_size(px(12.))
                 .child(player_dot(color, colors))
-                .child(name),
+                .child(div().min_w_0().truncate().child(name)),
         )
 }
 

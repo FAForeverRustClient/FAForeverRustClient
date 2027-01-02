@@ -21,8 +21,8 @@ use crate::theme::{icon, tokens};
 
 use super::layout::{content_height, content_width, empty_state, player_pill};
 use super::model::{
-    analysed_players, blur_bins, command_name, format_game_time, heatmap_bins, player_color_hsla,
-    AnalysedPlayer, HeatmapBins,
+    analysed_players, blur_bins, command_name, format_game_time, heatmap_bins, mirror_rows,
+    player_color_hsla, team_title, two_teams, AnalysedPlayer, HeatmapBins,
 };
 use super::{chart_frame, select_dropdown, ReplayInsightsDialog};
 
@@ -377,7 +377,7 @@ fn heatmap_pixels(cells: &[f32], peak: f32) -> image::RgbaImage {
 }
 
 /// The card with the order, time and player filters beside the map.
-const CONTROLS_WIDTH: f32 = 272.;
+const CONTROLS_WIDTH: f32 = 330.;
 
 impl ReplayInsightsDialog {
     pub(super) fn render_heatmap(
@@ -535,7 +535,7 @@ impl ReplayInsightsDialog {
             } else {
                 "heatmap-frame"
             },
-            t("replays.insights.heatmap"),
+            (t("replays.insights.heatmap"), None),
             (
                 zoomed,
                 !zoomed && self.enlarged == Some(super::EnlargedChart::Heatmap),
@@ -631,29 +631,47 @@ impl ReplayInsightsDialog {
             }))
         });
 
+        // Two columns: a team each, mirrored start positions side by side.
+        let pill = |ix: usize, cx: &mut Context<Self>| {
+            let player = &self.heatmap.players[ix];
+            let source = player.source;
+            player_pill(
+                (if zoomed { "hm-leg-z" } else { "hm-leg" }, ix),
+                player.name.clone(),
+                player_color_hsla(player.color_index),
+                self.heatmap.hidden_players.contains(&source),
+                cx,
+            )
+            .w_full()
+            .justify_start()
+            .on_click(cx.listener(move |dialog, _, _, cx| {
+                let hidden = &mut dialog.heatmap.hidden_players;
+                if !hidden.remove(&source) {
+                    hidden.insert(source);
+                }
+                cx.notify();
+            }))
+        };
+        let pair = || div().flex().gap(px(6.));
+        let side = || div().flex_1().min_w_0();
+        let team_heads =
+            two_teams(self.heatmap.players.iter().map(|player| player.team)).map(|teams| {
+                pair().children(teams.map(|team| side().child(caption(team_title(team)))))
+            });
         let legend = div()
             .w_full()
             .flex()
-            .flex_wrap()
-            .gap(colors.space(2))
-            .children(self.heatmap.players.iter().enumerate().map(|(ix, player)| {
-                let source = player.source;
-                let off = self.heatmap.hidden_players.contains(&source);
-                player_pill(
-                    (if zoomed { "hm-leg-z" } else { "hm-leg" }, ix),
-                    player.name.clone(),
-                    player_color_hsla(player.color_index),
-                    off,
-                    cx,
-                )
-                .on_click(cx.listener(move |dialog, _, _, cx| {
-                    let hidden = &mut dialog.heatmap.hidden_players;
-                    if !hidden.remove(&source) {
-                        hidden.insert(source);
-                    }
-                    cx.notify();
-                }))
-            }));
+            .flex_col()
+            .gap(px(6.))
+            .children(team_heads)
+            .children(
+                mirror_rows(&self.heatmap.players)
+                    .into_iter()
+                    .map(|row| {
+                        pair().children(row.map(|ix| side().children(ix.map(|ix| pill(ix, cx)))))
+                    })
+                    .collect::<Vec<_>>(),
+            );
 
         let controls = div()
             .flex()

@@ -1,5 +1,6 @@
 //! Activity chart tab: rolling actions-per-minute lines per player with
-//! interactive time cursor and per-minute order breakdown readout.
+//! interactive time cursor and, under it, what each player ordered in that minute
+//! in the pictures of the game.
 //!
 //! Ported from `ui/src/features/replays/analysis/ReplayActivityChart.tsx`.
 
@@ -14,13 +15,22 @@ use gpui_kit::*;
 use crate::i18n::{t, t_args, t_count};
 use crate::theme::tokens;
 
+use super::icons::icon_chain;
 use super::layout::{empty_state, player_pill};
 use super::model::{
-    activity_series, chart_players, command_name, format_game_time, index_orders,
-    orders_in_window_indexed, peak_of, player_color_hsla, ActivitySeries, AnalysedPlayer,
-    ACTIVITY_WINDOW_TICKS,
+    activity_series, chart_players, command_name, command_symbol, format_game_time, index_orders,
+    mirror_rows, orders_in_window_indexed, peak_of, player_color_hsla, sort_by_position,
+    spaced_words, ActivitySeries, AnalysedPlayer, ACTIVITY_WINDOW_TICKS,
 };
 use super::{chart_frame, ReplayInsightsDialog};
+
+/// Where the readout finds the pictures and names of units.
+#[derive(Clone)]
+pub(super) struct UnitArt {
+    pub game_path: String,
+    /// By upper-case blueprint id.
+    pub names: Rc<HashMap<String, String>>,
+}
 
 const PAD_LEFT: f32 = 46.;
 const PAD_RIGHT: f32 = 14.;
@@ -53,11 +63,13 @@ impl ActivityChartState {
             return;
         }
         self.players = chart_players(analysis);
+        sort_by_position(&mut self.players);
         self.series = Rc::new(activity_series(&analysis.activity, analysis.ticks));
         self.peak = peak_of(self.series.values());
         self.indexed_orders = index_orders(&analysis.orders);
         self.hidden.clear();
-        self.hover_tick = None;
+        // The opening, until the pointer picks another minute.
+        self.hover_tick = Some(0);
         self.source_key = Some(key);
     }
 
@@ -83,8 +95,8 @@ impl ActivityChartState {
         &mut self,
         analysis: &ReplayAnalysis,
         height: f32,
-        zoomed: bool,
-        away: bool,
+        (zoomed, away): (bool, bool),
+        art: &UnitArt,
         cx: &mut Context<ReplayInsightsDialog>,
     ) -> AnyElement {
         self.sync(analysis);
@@ -245,11 +257,6 @@ impl ActivityChartState {
                 {
                     cx.notify();
                 }
-            }))
-            .on_hover(cx.listener(|dialog, hovered: &bool, _, cx| {
-                if !*hovered && dialog.activity_chart.hover_tick.take().is_some() {
-                    cx.notify();
-                }
             }));
 
         let legend = div().flex().flex_wrap().gap(colors.space(2)).children(
@@ -273,15 +280,7 @@ impl ActivityChartState {
             }),
         );
 
-        let readout = self.render_readout(analysis, zoomed, cx);
-
-        let footer = div()
-            .flex()
-            .flex_col()
-            .gap(colors.space(3))
-            .child(legend)
-            .child(readout)
-            .into_any_element();
+        let readout = self.render_readout(analysis, art, zoomed, cx);
 
         chart_frame(
             if zoomed {
@@ -289,53 +288,30 @@ impl ActivityChartState {
             } else {
                 "activity-chart-frame"
             },
-            t("replays.insights.graph"),
+            (t("replays.insights.graph"), Some(legend.into_any_element())),
             (zoomed, away),
             Some(cx.listener(|dialog, _, window, cx| {
                 dialog.open_enlarged_chart(super::EnlargedChart::Activity, window, cx);
             })),
             plot_surface.into_any_element(),
-            Some(footer),
+            Some(readout.into_any_element()),
             cx,
         )
         .into_any_element()
     }
 
+    /// The minute under the cursor: a line per player with the units and
+    /// commands they ordered, the most frequent first. It is as tall as it
+    /// needs to be, and the tab scrolls.
     fn render_readout(
         &self,
         analysis: &ReplayAnalysis,
+        art: &UnitArt,
         zoomed: bool,
         cx: &App,
-    ) -> crate::scrollbars::Panel {
+    ) -> Div {
         let colors = tokens(cx);
-        let container = crate::scrollbars::panel(
-            div()
-                .id(if zoomed {
-                    "replay-activity-readout-zoom"
-                } else {
-                    "replay-activity-readout"
-                })
-                .h(px(168.))
-                .w_full()
-                .overflow_y_scroll()
-                .p(colors.space(3))
-                .bg(colors.bg)
-                .rounded(colors.radius("md"))
-                .flex()
-                .flex_col()
-                .gap(colors.space(2)),
-            None,
-        );
-
-        let Some(tick) = self.hover_tick else {
-            return container.child(
-                div()
-                    .text_size(px(12.))
-                    .text_color(colors.muted)
-                    .child(t("replays.insights.graphHint")),
-            );
-        };
-
+        let tick = self.hover_tick.unwrap_or(0);
         let grouped = orders_in_window_indexed(
             &analysis.orders,
             &self.indexed_orders,
@@ -353,88 +329,167 @@ impl ActivityChartState {
             ],
         );
 
-        let player_cards =
-            self.players
-                .iter()
-                .filter(|player| !self.hidden.contains(&player.source))
-                .map(|player| {
-                    let orders = grouped
-                        .get(&player.source)
-                        .map(Vec::as_slice)
-                        .unwrap_or(&[]);
-                    let mut counted: HashMap<String, usize> = HashMap::new();
-                    for order in orders {
-                        let label = if !order.blueprint.is_empty() {
-                            order.blueprint.clone()
-                        } else {
-                            command_name(order.command)
-                        };
-                        *counted.entry(label).or_insert(0) += 1;
-                    }
-                    let mut items: Vec<(String, usize)> = counted.into_iter().collect();
-                    items.sort_by(|left, right| {
-                        right.1.cmp(&left.1).then_with(|| left.0.cmp(&right.0))
-                    });
-                    items.truncate(12);
-
-                    div()
-                        .flex()
-                        .flex_col()
-                        .gap(px(4.))
-                        .min_w(px(210.))
-                        .flex_1()
-                        .child(
-                            div()
-                                .flex()
-                                .items_center()
-                                .gap(colors.space(2))
-                                .child(
-                                    div()
-                                        .font_weight(FontWeight::SEMIBOLD)
-                                        .text_size(px(12.))
-                                        .text_color(player_color_hsla(player.color_index))
-                                        .child(player.name.clone()),
-                                )
-                                .child(div().text_size(px(11.)).text_color(colors.muted).child(
-                                    t_count("replays.insights.actionCount", orders.len() as i64),
-                                )),
-                        )
-                        .child(div().flex().flex_wrap().gap(px(4.)).children(
-                            items.into_iter().map(|(label, count)| {
-                                div()
-                                    .px(px(6.))
-                                    .py(px(2.))
-                                    .rounded(colors.radius("sm"))
-                                    .bg(colors.surface_raised)
-                                    .text_size(px(11.))
-                                    .flex()
-                                    .gap(px(4.))
-                                    .child(label)
-                                    .when(count > 1, |node| {
-                                        node.child(
-                                            div()
-                                                .text_color(colors.muted)
-                                                .child(format!("x{count}")),
-                                        )
-                                    })
-                            }),
-                        ))
-                });
-
-        container
-            .child(
-                div()
-                    .text_size(px(11.))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(colors.muted)
-                    .child(heading.to_uppercase()),
-            )
-            .child(
+        let shown: Vec<AnalysedPlayer> = self
+            .players
+            .iter()
+            .filter(|player| !self.hidden.contains(&player.source))
+            .cloned()
+            .collect();
+        let line =
+            |ix: usize| {
+                let player = &shown[ix];
+                let orders = grouped
+                    .get(&player.source)
+                    .map(Vec::as_slice)
+                    .unwrap_or(&[]);
+                let mut counted: HashMap<Ordered, usize> = HashMap::new();
+                for order in orders {
+                    let what = if !order.blueprint.is_empty() {
+                        Ordered::Unit(order.blueprint.to_ascii_uppercase())
+                    } else if !order.enhancement.is_empty() {
+                        Ordered::Enhancement(order.enhancement.clone())
+                    } else {
+                        Ordered::Command(order.command)
+                    };
+                    *counted.entry(what).or_insert(0) += 1;
+                }
+                let mut items: Vec<(Ordered, usize)> = counted.into_iter().collect();
+                items
+                    .sort_by(|left, right| right.1.cmp(&left.1).then_with(|| left.0.cmp(&right.0)));
                 div()
                     .flex()
-                    .flex_wrap()
-                    .gap(colors.space(3))
-                    .children(player_cards),
+                    .items_start()
+                    .gap(px(10.))
+                    .p(px(8.))
+                    .rounded(colors.radius("md"))
+                    .bg(colors.bg)
+                    .child(
+                        div()
+                            .w(px(128.))
+                            .flex_none()
+                            .pl(px(8.))
+                            .border_l_2()
+                            .border_color(player_color_hsla(player.color_index))
+                            .child(
+                                div()
+                                    .truncate()
+                                    .text_size(px(13.))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .child(player.name.clone()),
+                            )
+                            .child(div().text_size(px(11.)).text_color(colors.muted).child(
+                                t_count("replays.insights.actionCount", orders.len() as i64),
+                            )),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .flex_1()
+                            .min_w_0()
+                            .flex_wrap()
+                            .gap(px(4.))
+                            .children(items.into_iter().enumerate().map(
+                                |(item, (what, count))| {
+                                    let id = (ix * 10_000 + item) * 2 + usize::from(zoomed);
+                                    order_chip(id, &what, count, art, cx)
+                                },
+                            )),
+                    )
+            };
+        let rows = mirror_rows(&shown).into_iter().map(|row| {
+            div()
+                .flex()
+                .gap(px(8.))
+                .children(row.map(|ix| div().flex_1().min_w_0().children(ix.map(&line))))
+        });
+
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(8.))
+            .child(
+                div()
+                    .text_size(px(12.))
+                    .text_color(colors.muted)
+                    .child(heading),
             )
+            .children(rows)
     }
+}
+
+/// What an order in the readout was for.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+enum Ordered {
+    Unit(String),
+    Enhancement(String),
+    Command(i32),
+}
+
+/// A picture with its count. The name is in the tooltip, and in place of the
+/// picture where the game has none.
+fn order_chip(id: usize, what: &Ordered, count: usize, art: &UnitArt, cx: &App) -> Stateful<Div> {
+    let colors = tokens(cx);
+    let (name, address) = match what {
+        Ordered::Unit(unit) => (
+            art.names.get(unit).cloned().unwrap_or_else(|| unit.clone()),
+            Some(format!("unit-{unit}")),
+        ),
+        Ordered::Enhancement(enhancement) => (
+            spaced_words(enhancement),
+            Some("order-enhancement".to_owned()),
+        ),
+        Ordered::Command(command) => (
+            command_name(*command),
+            command_symbol(*command).map(str::to_owned),
+        ),
+    };
+    let fallback = {
+        let name = name.clone();
+        Rc::new(move || {
+            div()
+                .h(px(30.))
+                .px(px(4.))
+                .flex()
+                .items_center()
+                .text_size(px(11.))
+                .whitespace_nowrap()
+                .child(name.clone())
+                .into_any_element()
+        })
+    };
+    let label = if count > 1 {
+        format!("{name} x{count}")
+    } else {
+        name
+    };
+    let tooltip = label.clone();
+    div()
+        .id(("replay-activity-order", id))
+        .role(Role::Image)
+        .aria_label(label)
+        .tooltip(move |window, cx| {
+            gpui_kit::component::tooltip::Tooltip::new(tooltip.clone()).build(window, cx)
+        })
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap(px(4.))
+        .pr(px(if count > 1 { 6. } else { 0. }))
+        .rounded(colors.radius("sm"))
+        .overflow_hidden()
+        .bg(colors.surface_raised)
+        .child(icon_chain(
+            &art.game_path,
+            address.into_iter().collect(),
+            px(30.),
+            fallback,
+        ))
+        .when(count > 1, |chip| {
+            chip.child(
+                div()
+                    .text_size(px(12.))
+                    .font_weight(FontWeight::MEDIUM)
+                    .child(count.to_string()),
+            )
+        })
 }
