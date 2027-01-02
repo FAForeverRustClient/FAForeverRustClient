@@ -473,7 +473,7 @@ impl ReplayInsightsDialog {
 
         // The map beside its controls where both fit, over them otherwise.
         let width = if zoomed {
-            super::enlarged_width(window) - 36.
+            super::enlarged_width(window) - 52.
         } else {
             content_width(window) - 4.
         };

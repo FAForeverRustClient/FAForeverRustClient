@@ -14,7 +14,9 @@ use crate::i18n::t;
 use crate::theme::tokens;
 use crate::views::leaderboard::format;
 
-use super::layout::{column, empty_state, group_head, tab_pane, table_card, table_head, table_row};
+use super::layout::{
+    beside_scrollbar, column, empty_state, group_head, tab_pane, table_card, table_head, table_row,
+};
 use super::model::{
     game_option_label, game_option_value, is_table_option, lobby_players, position_groups,
     team_title,
@@ -255,41 +257,44 @@ impl ReplayInsightsDialog {
 
         tab_pane(
             Some(tools.into_any_element()),
-            div()
-                .id("replay-options-scroll")
-                .flex_1()
-                .min_h_0()
-                .overflow_y_scrollbar()
-                .child(
-                    div()
-                        .flex()
-                        .gap(colors.space(3))
-                        .map(|body| {
-                            if beside {
-                                body.items_start()
-                            } else {
-                                body.flex_col()
-                            }
-                        })
-                        .children(settings_card)
-                        .when(!tables.is_empty(), |body| {
-                            body.child(
-                                div()
-                                    .flex()
-                                    .flex_col()
-                                    .flex_none()
-                                    .gap(colors.space(3))
-                                    .map(|side| {
-                                        if beside {
-                                            side.w(px(TABLES_WIDTH))
-                                        } else {
-                                            side.w_full()
-                                        }
-                                    })
-                                    .children(tables),
-                            )
-                        }),
-                ),
+            beside_scrollbar(
+                div()
+                    .id("replay-options-scroll")
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scrollbar()
+                    .pr(crate::scrollbars::GUTTER)
+                    .child(
+                        div()
+                            .flex()
+                            .gap(colors.space(3))
+                            .map(|body| {
+                                if beside {
+                                    body.items_start()
+                                } else {
+                                    body.flex_col()
+                                }
+                            })
+                            .children(settings_card)
+                            .when(!tables.is_empty(), |body| {
+                                body.child(
+                                    div()
+                                        .flex()
+                                        .flex_col()
+                                        .flex_none()
+                                        .gap(colors.space(3))
+                                        .map(|side| {
+                                            if beside {
+                                                side.w(px(TABLES_WIDTH))
+                                            } else {
+                                                side.w_full()
+                                            }
+                                        })
+                                        .children(tables),
+                                )
+                            }),
+                    ),
+            ),
             cx,
         )
     }

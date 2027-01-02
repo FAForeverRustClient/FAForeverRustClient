@@ -1035,7 +1035,7 @@ impl Render for ReplayInsightsDialog {
                         .gap(colors.space(3))
                         .children(desync_notice)
                         .child(if scrollable_tab {
-                            crate::scrollbars::panel(
+                            layout::beside_scrollbar(crate::scrollbars::panel(
                                 div()
                                     .id("replay-insights-scroll")
                                     .track_scroll(&self.scroll_handle)
@@ -1043,10 +1043,10 @@ impl Render for ReplayInsightsDialog {
                                     .min_h_0()
                                     .overflow_y_scroll()
                                     .restrict_scroll_to_axis()
-                                    .pr(colors.space(1))
+                                    .pr(crate::scrollbars::GUTTER)
                                     .child(body_content),
                                 Some(&self.scroll_handle),
-                            )
+                            ))
                             .into_any_element()
                         } else {
                             div()
@@ -1117,7 +1117,7 @@ impl Render for EnlargedChartView {
             .id("replay-chart-zoom-scroll")
             .h(px(height))
             .overflow_y_scrollbar()
-            .pr(tokens(cx).space(1))
+            .pr(crate::scrollbars::GUTTER)
             .child(body)
     }
 }

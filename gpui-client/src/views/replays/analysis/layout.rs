@@ -72,6 +72,19 @@ pub(super) fn tab_pane(tools: Option<AnyElement>, body: impl IntoElement, cx: &A
         .into_any_element()
 }
 
+/// Room for a scrolling body whose scrollbar stands in the dialog's padding,
+/// beside the cards. The body keeps [`GUTTER`](crate::scrollbars::GUTTER) clear
+/// on its right, so its cards end where everything else does.
+pub(super) fn beside_scrollbar(body: impl IntoElement) -> Div {
+    div()
+        .flex()
+        .flex_col()
+        .flex_1()
+        .min_h_0()
+        .mr(-crate::scrollbars::GUTTER)
+        .child(body)
+}
+
 /// A table's column: its share of the row, so the columns spread evenly.
 pub(super) fn column(share: f32) -> Div {
     div().w(relative(share)).min_w_0()
