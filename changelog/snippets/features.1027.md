@@ -11,3 +11,4 @@
 - Tournament chat rooms are grouped by round and fold away, and messages show the sender's avatar.
 - The tournament statistics and vetoes are laid out in clear sections, with long lists folded.
 - Tournament matches are listed in full under their rounds, and the tournament chat uses the whole height of the window.
+- The details of a tournament match are sorted into score, vetoes, games and players, and maps show their picture in the statistics, vetoes and map pools.

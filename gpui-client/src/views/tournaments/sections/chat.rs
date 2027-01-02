@@ -1081,7 +1081,7 @@ impl Room {
                 continue;
             }
             for tab in &group.rooms {
-                rows.push(self.room_row(
+                let row = self.room_row(
                     tab,
                     index,
                     tab_stop,
@@ -1090,7 +1090,20 @@ impl Room {
                     room,
                     colors,
                     cx,
-                ));
+                );
+                // Under a heading the rooms hang from a line of their own.
+                rows.push(if several {
+                    div()
+                        .flex_none()
+                        .ml(px(14.))
+                        .pl(px(6.))
+                        .border_l_1()
+                        .border_color(colors.border_strong)
+                        .child(row)
+                        .into_any_element()
+                } else {
+                    row
+                });
                 index += 1;
             }
         }
@@ -1108,7 +1121,7 @@ impl Room {
                     px(200.)
                 })
                 .overflow_y_scrollbar()
-                .child(div().flex().flex_col().gap(px(1.)).p(px(6.)).children(rows)),
+                .child(div().flex().flex_col().p(px(6.)).children(rows)),
         )
     }
 
@@ -1120,7 +1133,7 @@ impl Room {
         colors: &Tokens,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let hover = colors.surface_hover;
+        let hover = colors.text.opacity(0.14);
         let unread = group
             .rooms
             .iter()
@@ -1147,18 +1160,20 @@ impl Room {
             .flex()
             .flex_none()
             .items_center()
-            .gap(px(6.))
-            .h(px(32.))
-            .px(px(6.))
+            .gap(px(8.))
+            .h(px(34.))
+            .my(px(2.))
+            .px(px(8.))
             .rounded(colors.radius("sm"))
+            .bg(colors.text.opacity(0.07))
             .cursor_pointer()
             .hover(move |style| style.bg(hover))
-            .text_size(px(12.))
+            .text_size(px(13.))
             .font_weight(FontWeight::SEMIBOLD)
             .text_color(if group.settled {
-                colors.subtle
-            } else {
                 colors.muted
+            } else {
+                colors.text
             })
             .child(
                 crate::theme::icon(if open { "chevronDown" } else { "chevronRight" })
@@ -1186,7 +1201,7 @@ impl Room {
                         .flex_none()
                         .text_size(px(11.))
                         .font_weight(FontWeight::NORMAL)
-                        .text_color(colors.subtle)
+                        .text_color(colors.muted)
                         .child(group.rooms.len().to_string()),
                 ),
             })
@@ -1224,6 +1239,12 @@ impl Room {
             tab.name.clone()
         };
         let room_id = tab.id.clone();
+        // The heading above has the round and the hint the match's number, so a
+        // match room is called by its two sides.
+        let name = room_id
+            .strip_prefix("match:")
+            .and_then(|_| tab.name.split_once(" \u{2014} "))
+            .map_or_else(|| tab.name.clone(), |(_, sides)| sides.to_owned());
         let active = self.room.as_ref() == Some(&room_id);
         let hover = colors.surface_hover;
         let ring = colors.accent;
@@ -1236,18 +1257,17 @@ impl Room {
             .flex_none()
             .items_center()
             .gap(px(6.))
-            .h(px(32.))
-            .pl(px(10.))
-            .pr(px(6.))
+            .h(px(30.))
+            .px(px(8.))
             .rounded(colors.radius("sm"))
             .border_1()
             .border_color(ring.opacity(0.))
             .cursor_pointer()
             .text_size(px(13.))
-            .text_color(if tab.done && !active {
-                colors.muted
-            } else {
+            .text_color(if active || tab.unread > 0 || called {
                 colors.text
+            } else {
+                colors.muted
             })
             .when(active, |row| {
                 row.bg(colors.accent.opacity(0.16))
@@ -1255,7 +1275,7 @@ impl Room {
             })
             .when(!active, |row| row.hover(move |style| style.bg(hover)))
             .focus_visible(move |style| style.border_color(ring))
-            .child(div().flex_1().min_w_0().truncate().child(tab.name.clone()))
+            .child(div().flex_1().min_w_0().truncate().child(name))
             .when(called, |row| {
                 row.child(
                     crate::theme::icon("bell")

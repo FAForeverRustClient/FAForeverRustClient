@@ -199,12 +199,12 @@ pub(super) struct DetailContext<'a> {
 }
 
 impl DetailContext<'_> {
-    /// How many rows of `bar_rows` fit under each other in what the window has
+    /// How many `height` tall rows of `bar_rows` fit under each other in what the window has
     /// left for the section, with `taken` of it gone to other things and the
     /// rest shared by `lists`. Only what would not fit has to be opened.
-    fn rows(&self, taken: f32, lists: usize, cx: &App) -> usize {
+    fn rows(&self, height: f32, taken: f32, lists: usize, cx: &App) -> usize {
         let room = f32::from(self.ui.read(cx).space) / lists as f32 - taken;
-        ((room / BAR_ROW).floor().max(0.) as usize).max(5)
+        ((room / height).floor().max(0.) as usize).max(5)
     }
 
     fn toggled(&self, key: &str, cx: &App) -> bool {
@@ -252,12 +252,18 @@ impl DetailContext<'_> {
 
 /// The height of a line of `bar_rows`.
 const BAR_ROW: f32 = 34.;
+/// The same with a map's picture in it.
+const MAP_ROW: f32 = 56.;
+
+/// A line of `bar_rows`: the map's picture if it is about one, the name and the
+/// amount.
+type BarRow = (Option<Div>, String, usize);
 
 /// Named amounts from the largest down, each with a bar that shows it against
 /// the first. Past `limit` the rest opens on demand.
 fn bar_rows(
     key: &'static str,
-    rows: Vec<(String, usize)>,
+    rows: Vec<BarRow>,
     limit: usize,
     d: &DetailContext<'_>,
     cx: &App,
@@ -274,7 +280,7 @@ fn bar_rows(
     let shown = if open { rows.len() } else { limit };
     let most = rows
         .iter()
-        .map(|(_, amount)| *amount)
+        .map(|(_, _, amount)| *amount)
         .max()
         .unwrap_or(0)
         .max(1);
@@ -282,60 +288,58 @@ fn bar_rows(
         .flex()
         .flex_col()
         .min_w_0()
-        .children(
-            rows.into_iter()
-                .take(shown)
-                .enumerate()
-                .map(|(index, (name, amount))| {
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap(colors.space(3))
-                        .h(px(BAR_ROW))
-                        .text_size(px(13.))
-                        .when(index > 0, |row| {
-                            row.border_t_1().border_color(colors.border)
-                        })
-                        .child(
-                            muted((index + 1).to_string(), colors)
-                                .w(px(20.))
-                                .flex_none()
-                                .text_right()
-                                .text_size(px(12.)),
-                        )
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .truncate()
-                                .when(amount == 0, |name| name.text_color(colors.muted))
-                                .child(name),
-                        )
-                        .child(
-                            div()
-                                .w(relative(0.34))
-                                .flex_none()
-                                .h(px(6.))
-                                .rounded(px(3.))
-                                .bg(colors.text.opacity(0.07))
-                                .child(
-                                    div()
-                                        .h_full()
-                                        .rounded(px(3.))
-                                        .w(relative(amount as f32 / most as f32))
-                                        .bg(colors.accent),
-                                ),
-                        )
-                        .child(
-                            div()
-                                .w(px(44.))
-                                .flex_none()
-                                .text_right()
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .child(amount.to_string()),
-                        )
-                }),
-        )
+        .children(rows.into_iter().take(shown).enumerate().map(
+            |(index, (picture, name, amount))| {
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(colors.space(3))
+                    .h(px(if picture.is_some() { MAP_ROW } else { BAR_ROW }))
+                    .text_size(px(13.))
+                    .when(index > 0, |row| {
+                        row.border_t_1().border_color(colors.border)
+                    })
+                    .child(
+                        muted((index + 1).to_string(), colors)
+                            .w(px(20.))
+                            .flex_none()
+                            .text_right()
+                            .text_size(px(12.)),
+                    )
+                    .children(picture.map(|picture| picture.size(px(44.))))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .when(amount == 0, |name| name.text_color(colors.muted))
+                            .child(name),
+                    )
+                    .child(
+                        div()
+                            .w(relative(0.34))
+                            .flex_none()
+                            .h(px(6.))
+                            .rounded(px(3.))
+                            .bg(colors.text.opacity(0.07))
+                            .child(
+                                div()
+                                    .h_full()
+                                    .rounded(px(3.))
+                                    .w(relative(amount as f32 / most as f32))
+                                    .bg(colors.accent),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .w(px(44.))
+                            .flex_none()
+                            .text_right()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(amount.to_string()),
+                    )
+            },
+        ))
         .children(d.more(key, hidden, open))
 }
 
@@ -360,9 +364,9 @@ pub(super) fn render(
             Section::Bracket => bracket::render(event, s, d, organiser, cx),
             Section::Standings => bracket::standings(event, s, d),
             Section::Matches => matches::render(event, s, d),
-            Section::Vetoes => matches::vetoes(event, d, organiser, cx),
+            Section::Vetoes => matches::vetoes(event, state, d, organiser, cx),
             Section::Maps => maps::render(event, state, d, organiser, cx),
-            Section::Stats => overview::stats(event, d, cx),
+            Section::Stats => overview::stats(event, state, d, cx),
             Section::Chat => div().min_w_0().child(d.ui.read(cx).chat.clone()),
             Section::Log if organiser => audit_log(event, d, cx),
             Section::Manage if organiser => {

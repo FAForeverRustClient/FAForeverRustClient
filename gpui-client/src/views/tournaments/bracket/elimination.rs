@@ -1108,7 +1108,6 @@ pub(super) fn render(
                     .child(
                         heading("column-title", title.clone())
                             .min_w_0()
-                            .flex_1()
                             .truncate()
                             .text_size(px(13.)),
                     );
@@ -1135,10 +1134,10 @@ pub(super) fn render(
                             colors,
                         )
                         .flex_none()
-                        .text_size(px(11.)),
+                        .text_size(px(13.)),
                     );
                 }
-                headers.push(header.child(pools::round_tools(
+                headers.push(header.child(div().flex_1()).child(pools::round_tools(
                     event,
                     (col.side, col.round),
                     &title,
@@ -1168,7 +1167,6 @@ pub(super) fn render(
                             .child(
                                 heading("third-place", title.clone())
                                     .min_w_0()
-                                    .flex_1()
                                     .truncate()
                                     .text_size(px(13.)),
                             )
@@ -1178,8 +1176,9 @@ pub(super) fn render(
                                     colors,
                                 )
                                 .flex_none()
-                                .text_size(px(11.)),
+                                .text_size(px(13.)),
                             )
+                            .child(div().flex_1())
                             .child(pools::round_tools(
                                 event,
                                 (entry.bracket, entry.round),

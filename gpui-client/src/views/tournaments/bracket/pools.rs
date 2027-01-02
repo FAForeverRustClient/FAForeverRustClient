@@ -136,6 +136,7 @@ pub(super) fn round_tools(
 ",
                 );
             let pool_id = pool.id.clone();
+            let maps = pool.map_ids.len();
             let core = d.core.clone();
             let ui = d.ui.clone();
             let event_id = event.id.clone();
@@ -163,7 +164,7 @@ pub(super) fn round_tools(
                     window.open_dialog(cx, move |dialog, window, cx| {
                         crate::controls::dialog_frame(dialog, cx)
                             .title(label.clone())
-                            .width(px(620.).min(window.viewport_size().width - px(32.)))
+                            .width(pool_width(maps).min(window.viewport_size().width - px(32.)))
                             .child(core.read(cx).read(|state| {
                                 let colors = crate::theme::tokens(cx);
                                 let Some(event) = state
@@ -185,31 +186,25 @@ pub(super) fn round_tools(
                                     core: &core,
                                     display: &display,
                                     ui: &ui,
-                                    width: px(588.),
+                                    width: pool_width(maps) - px(48.),
                                     narrow: window.viewport_size().width < px(650.),
                                     narrow_rules: window.viewport_size().width <= px(520.),
                                     colors,
                                 };
-                                let map_count = t_count(
-                                    "tournaments.bracket.poolCount",
-                                    pool.map_ids.len() as i64,
-                                );
-                                let best_of = numbered(
-                                    "tournaments.matches.bestOf",
-                                    "count",
-                                    pool.best_of.unwrap_or(1),
-                                );
+                                // Few maps are shown larger than many.
+                                let columns = match (context.narrow, visible.len()) {
+                                    (true, _) => 2,
+                                    (false, 0..=6) => 3,
+                                    _ => 4,
+                                };
                                 div()
                                     .id("round-pool-maps")
                                     .max_h((window.viewport_size().height - px(170.)).max(px(160.)))
                                     .overflow_y_scrollbar()
                                     .child(
                                         stack(colors)
-                                            .child(heading("round-pool-name", pool.name.clone()))
-                                            .child(muted(
-                                                format!("{best_of} · {map_count}"),
-                                                colors,
-                                            ))
+                                            .gap(px(24.))
+                                            .pt(px(4.))
                                             .child(if visible.is_empty() {
                                                 muted(t("tournaments.pools.empty"), colors)
                                                     .into_any_element()
@@ -222,7 +217,7 @@ pub(super) fn round_tools(
                                                     state,
                                                     &context,
                                                     organiser,
-                                                    false,
+                                                    maps::GridLook::Large(columns),
                                                 )
                                             })
                                             .child(veto_order(event, pool, colors)),
@@ -504,60 +499,70 @@ fn veto_order(event: &Tourney, pool: &MapPool, colors: &Tokens) -> Div {
     if pool.sequence.is_empty() {
         return body.child(muted(t("tournaments.vetoPlan.noOrder"), colors));
     }
-    let bans = pool
-        .sequence
-        .iter()
-        .filter(|step| step.action == PoolAction::Ban)
-        .count();
-    let summary = t_args(
-        "tournaments.vetoPlan.summary",
-        &[
-            ("maps", &pool.map_ids.len().to_string()),
-            ("bans", &bans.to_string()),
-            ("picks", &(pool.sequence.len() - bans).to_string()),
-        ],
-    );
     let sides = t(match event.veto.team_a {
         VetoTeamA::LowerA => "tournaments.vetoPlan.lowerA",
         VetoTeamA::LowerB => "tournaments.vetoPlan.lowerB",
         VetoTeamA::Random => "tournaments.vetoPlan.random",
         VetoTeamA::Manual => "tournaments.vetoPlan.manual",
     });
-    body = body
-        .child(muted(format!("{summary} {sides}"), colors))
-        .child(actions(colors).children(pool.sequence.iter().map(|step| {
-            let team = t(if step.team == PoolSide::A {
-                "tournaments.pools.teamA"
-            } else {
-                "tournaments.pools.teamB"
-            });
-            let action = t(if step.action == PoolAction::Ban {
-                "tournaments.vetoPlan.ban"
-            } else {
-                "tournaments.vetoPlan.pick"
-            });
-            div()
-                .bg(colors.bg)
-                .rounded(colors.radius("sm"))
-                .p(colors.space(1))
-                .child(format!("{action} · {team}"))
-        })));
-    body.child(muted(
-        format!(
-            "{} · {}",
-            t("tournaments.vetoPlan.decider"),
-            t("tournaments.vetoPlan.lastStanding")
-        ),
-        colors,
-    ))
-    .child(muted(
-        t(if event.veto.mode == VetoMode::Continuous {
-            "tournaments.vetoPlan.continuous"
+    // Each step in its turn, and last the map nobody took.
+    let step = |number: usize, action: String, tone: Hsla, team: Option<String>| {
+        div()
+            .flex()
+            .items_center()
+            .gap(colors.space(2))
+            .h(px(32.))
+            .px(px(10.))
+            .rounded(colors.radius("md"))
+            .border_1()
+            .border_color(colors.border)
+            .bg(colors.surface_raised)
+            .text_size(px(13.))
+            .child(muted(number.to_string(), colors).text_size(px(12.)))
+            .child(
+                div()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(tone)
+                    .child(action),
+            )
+            .children(team.map(|team| muted(team, colors)))
+    };
+    let last = pool.sequence.len() + 1;
+    let steps = pool.sequence.iter().enumerate().map(|(index, entry)| {
+        let team = t(if entry.team == PoolSide::A {
+            "tournaments.pools.teamA"
         } else {
-            "tournaments.vetoPlan.upfront"
-        }),
-        colors,
-    ))
+            "tournaments.pools.teamB"
+        });
+        let (action, tone) = if entry.action == PoolAction::Ban {
+            ("tournaments.veto.logBan", "error-text")
+        } else {
+            ("tournaments.veto.logPick", "ok-text")
+        };
+        step(index + 1, t(action), colors.color(tone), Some(team))
+    });
+    let mode = t(if event.veto.mode == VetoMode::Continuous {
+        "tournaments.vetoPlan.continuous"
+    } else {
+        "tournaments.vetoPlan.upfront"
+    });
+    body = body.child(actions(colors).children(steps).child(step(
+        last,
+        t("tournaments.veto.logDecider"),
+        colors.text,
+        None,
+    )));
+    body.child(
+        muted(format!("{sides} {mode}"), colors)
+            .text_size(px(12.))
+            .line_height(px(18.)),
+    )
+}
+
+/// How wide the window with a round's maps is: four columns need more room
+/// than three.
+fn pool_width(maps: usize) -> Pixels {
+    px(if maps <= 6 { 960. } else { 1120. })
 }
 
 struct MapEditor {

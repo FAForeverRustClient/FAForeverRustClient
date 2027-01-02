@@ -105,7 +105,6 @@ pub(super) fn render(event: &Tourney, state: &TourneyState, d: &DetailContext<'_
     let mut body = stack(colors);
     let divisions = presentation::swiss_divisions(event);
     if divisions > 0 {
-        body = body.children(tiebreak(event, colors));
         for number in 1..=divisions {
             let own = presentation::division_event(event, number);
             let rows = own.standings();
@@ -148,33 +147,15 @@ pub(super) fn render(event: &Tourney, state: &TourneyState, d: &DetailContext<'_
             ));
         }
     }
-    let cut_to = event
-        .playoffs
-        .as_ref()
-        .map(|p| p.cut_to)
-        .or_else(|| event.stage_two_plan.as_ref().map(|p| p.cut_to))
-        .unwrap_or(0);
-    body.children(swiss::cut_label(event.swiss_cuts).map(|note| muted(note, colors)))
-        .when(cut_to > 0, |body| {
-            body.child(muted(
-                numbered("tournaments.standings.throughToPlayoffs", "count", cut_to),
-                colors,
-            ))
-        })
-        .children(tiebreak(event, colors))
-        .child(from_standings(
-            "swiss-standings",
-            t("tournaments.standings.swissTitle"),
-            event,
-            rows,
-            state,
-            d,
-        ))
-}
-
-fn tiebreak(event: &Tourney, colors: &Tokens) -> Option<Div> {
-    (event.swiss_tiebreak == SwissTiebreak::Beaten)
-        .then(|| muted(t("tournaments.playoffs.tiebreakBeaten"), colors))
+    // What it takes to go through is in each row's status.
+    body.child(from_standings(
+        "swiss-standings",
+        t("tournaments.standings.swissTitle"),
+        event,
+        rows,
+        state,
+        d,
+    ))
 }
 
 fn from_standings(

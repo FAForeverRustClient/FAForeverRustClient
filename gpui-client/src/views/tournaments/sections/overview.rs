@@ -12,6 +12,7 @@ use super::prose::{as_typed, picture_box, take_pictures};
 use super::*;
 use crate::i18n::{t_args, t_count, t_plural};
 use crate::theme::icon;
+use faf_domain::state::AppState;
 
 pub(super) fn render(
     event: &Tourney,
@@ -1084,15 +1085,14 @@ fn live_matches(event: &Tourney) -> Vec<&TourneyMatch> {
     rows
 }
 
-/// The eight latest results, newest round first. The web client's
-/// `recentResults`.
+/// The eight latest results, the final first.
 fn recent_results(event: &Tourney) -> Vec<&TourneyMatch> {
     let mut rows = event
         .matches
         .iter()
         .filter(|row| row.status == MatchStatus::Done)
         .collect::<Vec<_>>();
-    rows.sort_by(|a, b| b.round.cmp(&a.round).then(a.index.cmp(&b.index)));
+    matches::sort_latest_first(event, &mut rows);
     rows.truncate(8);
     rows
 }
@@ -1511,7 +1511,7 @@ fn match_plan(event: &Tourney) -> Vec<(String, String)> {
 
 /// The event in numbers, in three parts: its size and what has been played as
 /// one row of figures, then what was played on, and who brought the most rating.
-pub(super) fn stats(event: &Tourney, d: &DetailContext<'_>, cx: &App) -> Div {
+pub(super) fn stats(event: &Tourney, state: &AppState, d: &DetailContext<'_>, cx: &App) -> Div {
     let colors = d.colors;
     let solo = event.team_size == 1 || event.formation == Formation::Solo;
     let ratings = event
@@ -1650,12 +1650,15 @@ pub(super) fn stats(event: &Tourney, d: &DetailContext<'_>, cx: &App) -> Div {
     let maps_panel = (played > 0).then(|| {
         let len = maps.len();
         let mut rows = maps
-            .into_values()
-            .map(|(name, count)| (name.to_owned(), count))
+            .into_iter()
+            .map(|(id, (name, count))| {
+                let picture = maps::thumbnail(event, id, state, d, cx);
+                (Some(picture), name.to_owned(), count)
+            })
             .collect::<Vec<_>>();
         rows.sort_by(|a, b| {
-            b.1.cmp(&a.1)
-                .then_with(|| a.0.to_lowercase().cmp(&b.0.to_lowercase()))
+            b.2.cmp(&a.2)
+                .then_with(|| a.1.to_lowercase().cmp(&b.1.to_lowercase()))
         });
         page_panel(colors)
             .child(
@@ -1683,7 +1686,7 @@ pub(super) fn stats(event: &Tourney, d: &DetailContext<'_>, cx: &App) -> Div {
             .child(bar_rows(
                 "tourney-stats-maps",
                 rows,
-                d.rows(252., 1, cx),
+                d.rows(MAP_ROW, 252., 1, cx),
                 d,
                 cx,
             ))
@@ -1693,12 +1696,13 @@ pub(super) fn stats(event: &Tourney, d: &DetailContext<'_>, cx: &App) -> Div {
             .into_iter()
             .map(|team| {
                 (
+                    None,
                     team.display_name(&event.players),
                     event.team_rating(team).max(0) as usize,
                 )
             })
             .collect::<Vec<_>>();
-        totals.sort_by_key(|(_, rating)| std::cmp::Reverse(*rating));
+        totals.sort_by_key(|(_, _, rating)| std::cmp::Reverse(*rating));
         page_panel(colors)
             .child(
                 div()
@@ -1714,7 +1718,7 @@ pub(super) fn stats(event: &Tourney, d: &DetailContext<'_>, cx: &App) -> Div {
             .child(bar_rows(
                 "tourney-stats-teams",
                 totals,
-                d.rows(252., 1, cx),
+                d.rows(BAR_ROW, 252., 1, cx),
                 d,
                 cx,
             ))
@@ -1805,6 +1809,34 @@ mod tests {
         assert_eq!(result_round_label(&event, &grand), "Grand final");
         event.bracket_kind = BracketKind::Swiss;
         assert_eq!(result_round_label(&event, &grand), "Final");
+    }
+
+    #[test]
+    fn results_start_with_the_final_and_end_with_the_swiss() {
+        let event = Tourney {
+            matches: vec![
+                entry(BracketSide::Swiss, 5, 0),
+                entry(BracketSide::Winners, 1, 0),
+                entry(BracketSide::Winners, 2, 0),
+                entry(BracketSide::ThirdPlace, 2, 0),
+                entry(BracketSide::Swiss, 4, 0),
+            ],
+            ..Default::default()
+        };
+        let order: Vec<_> = recent_results(&event)
+            .iter()
+            .map(|m| (m.bracket, m.round))
+            .collect();
+        assert_eq!(
+            order,
+            [
+                (BracketSide::Winners, 2),
+                (BracketSide::ThirdPlace, 2),
+                (BracketSide::Winners, 1),
+                (BracketSide::Swiss, 5),
+                (BracketSide::Swiss, 4),
+            ]
+        );
     }
 
     #[test]

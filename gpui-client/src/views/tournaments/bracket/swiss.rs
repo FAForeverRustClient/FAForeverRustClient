@@ -298,7 +298,9 @@ fn round_block(
                         numbered("tournaments.matches.bestOf", "count", best_of),
                         colors,
                     )
-                    .text_size(px(12.)),
+                    // As large as the title, so the two stand on one line.
+                    .text_size(px(16.))
+                    .line_height(px(22.)),
                 )
                 .child(pools::round_tools(
                     event,

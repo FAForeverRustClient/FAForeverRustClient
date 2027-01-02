@@ -128,7 +128,10 @@ pub(super) struct FrameLayout {
 
 impl EventFrame {
     pub(super) fn shows_map_details(&self) -> bool {
-        matches!(self.section, Section::Maps | Section::Bracket)
+        matches!(
+            self.section,
+            Section::Maps | Section::Bracket | Section::Matches | Section::Vetoes | Section::Stats
+        )
     }
 
     pub(super) fn new() -> Self {

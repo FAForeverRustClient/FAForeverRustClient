@@ -285,7 +285,12 @@ pub(super) fn render(
                         muted(t("tournaments.pools.empty"), colors).into_any_element()
                     } else {
                         let key = format!("pool:{}", pool.id);
-                        grid(kept, &key, maps, event, state, d, organiser, only_pool)
+                        let look = if only_pool {
+                            GridLook::Page
+                        } else {
+                            GridLook::Card
+                        };
+                        grid(kept, &key, maps, event, state, d, organiser, look)
                     })
                     .children(warning.map(|message| {
                         div()
@@ -299,7 +304,7 @@ pub(super) fn render(
     }
     if !only_pool {
         page = page.child(
-            stack(colors)
+            page_panel(colors)
                 .id("tourney-all-maps")
                 .child(panel_label("all-maps", t("tournaments.maps.all"), colors))
                 .child(if visible.is_empty() {
@@ -314,7 +319,8 @@ pub(super) fn render(
                     .text_size(px(13.))
                     .into_any_element()
                 } else {
-                    grid(kept, "all", visible, event, state, d, organiser, true)
+                    let look = GridLook::Page;
+                    grid(kept, "all", visible, event, state, d, organiser, look)
                 }),
         );
     }
@@ -367,6 +373,77 @@ pub(super) fn map_name(event: &Tourney, id: &str) -> String {
         .map_or_else(|| id.to_owned(), |map| map.name.clone())
 }
 
+/// The picture of the map `id` of the event, for the caller to give a size: a
+/// small square beside its name, or the face of a card. A map that is hidden,
+/// or that has no picture, shows the map sign in its place.
+pub(super) fn thumbnail(
+    event: &Tourney,
+    id: &str,
+    state: &AppState,
+    d: &DetailContext<'_>,
+    cx: &App,
+) -> Div {
+    let colors = d.colors;
+    let map = event.map_db.iter().find(|map| map.id == id);
+    let masked = map.is_none_or(|map| is_masked(map, event, d));
+    let generated = !masked && map.is_some_and(|map| is_generated_map(&map.name));
+    let kept = &d.ui.read(cx).map_grids;
+    let picture = map
+        .filter(|_| !masked)
+        .and_then(|map| map_art(kept, map, kept.record(map, state), state));
+    let face = div()
+        .flex_none()
+        .flex()
+        .items_center()
+        .justify_center()
+        .overflow_hidden()
+        .rounded(colors.radius("sm"))
+        .bg(colors.color("picture-backdrop"))
+        .text_color(colors.muted);
+    if let Some(picture) = picture {
+        face.child(
+            crate::http::pictures::img(picture)
+                .size_full()
+                .object_fit(ObjectFit::Cover),
+        )
+    } else if generated {
+        face.child(
+            img(ImageSource::from(
+                crate::map_placeholder::generated_placeholder(),
+            ))
+            .size_full()
+            .object_fit(ObjectFit::Cover),
+        )
+    } else {
+        face.child(crate::theme::icon("maps").size(px(16.)))
+    }
+}
+
+/// Whether the map stays hidden from the reader. View as player can hide a
+/// secret map even when the organiser's payload has its real name.
+fn is_masked(map: &TourneyMap, event: &Tourney, d: &DetailContext<'_>) -> bool {
+    map.masked || (d.display.player_view && event.viewer.organiser && map.secret)
+}
+
+/// The map's picture: the event's own or the vault's, else the preview of a
+/// generated map.
+fn map_art(
+    kept: &Kept,
+    map: &TourneyMap,
+    vault: Option<&faf_domain::state::VaultMap>,
+    state: &AppState,
+) -> Option<ImageSource> {
+    shared::map_picture(map, vault, &state.tourney.asset_base, &state.maps)
+        .map(|url| ImageSource::from(SharedString::from(url)))
+        .or_else(|| {
+            if !is_generated_map(&map.name) {
+                return None;
+            }
+            let data = state.map_generator.previews.get(&map.name)?;
+            kept.art(&map.name, data).map(ImageSource::from)
+        })
+}
+
 fn record<'a>(map: &TourneyMap, state: &'a AppState) -> Option<&'a faf_domain::state::VaultMap> {
     match_vault_map(
         map,
@@ -408,6 +485,17 @@ struct Tile {
     core: Entity<Core>,
 }
 
+/// What the cards of a grid show beside the map itself.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum GridLook {
+    /// Everything known about the map.
+    Page,
+    /// Its picture, name and size.
+    Card,
+    /// Its picture and name alone, in this many columns as wide as there is room.
+    Large(usize),
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(super) fn grid(
     kept: &Kept,
@@ -417,33 +505,20 @@ pub(super) fn grid(
     state: &AppState,
     d: &DetailContext<'_>,
     organiser: bool,
-    details: bool,
+    look: GridLook,
 ) -> AnyElement {
     let tiles = maps
         .into_iter()
         .map(|map| {
-            // View as player can hide a secret map even when the organiser's payload has its real name.
-            let masked =
-                map.masked || (d.display.player_view && event.viewer.organiser && map.secret);
+            let masked = is_masked(map, event, d);
             let generated = !masked && is_generated_map(&map.name);
             let decoded = generated
                 .then(|| map_generator_name::decode(&map.name))
                 .flatten();
             let vault = (!masked).then(|| kept.record(map, state)).flatten();
-            let picture = if masked {
-                None
-            } else {
-                shared::map_picture(map, vault, &state.tourney.asset_base, &state.maps)
-            };
-            let picture = picture
-                .map(|url| ImageSource::from(SharedString::from(url)))
-                .or_else(|| {
-                    if !generated {
-                        return None;
-                    }
-                    let data = state.map_generator.previews.get(&map.name)?;
-                    kept.art(&map.name, data).map(ImageSource::from)
-                });
+            let picture = (!masked)
+                .then(|| map_art(kept, map, vault, state))
+                .flatten();
             let spec = map.spec.as_ref().filter(|_| !masked);
             let size = spec
                 .map(|spec| spec.size.trim())
@@ -567,13 +642,17 @@ pub(super) fn grid(
             }
         })
         .collect::<Vec<_>>();
-    let columns = if d.narrow { 3 } else { 5 };
+    let columns = match look {
+        GridLook::Large(columns) => columns,
+        _ if d.narrow => 3,
+        _ => 5,
+    };
     if tiles.len() <= 40 {
-        return tile_grid(&tiles, columns, d.colors, details).into_any_element();
+        return tile_grid(&tiles, columns, d.colors, look).into_any_element();
     }
     let len = tiles.len().div_ceil(columns);
     let palette = d.colors.clone();
-    list_element(kept.list(key, len), tiles, columns, palette, details, len)
+    list_element(kept.list(key, len), tiles, columns, palette, look, len)
 }
 
 fn list_element(
@@ -581,7 +660,7 @@ fn list_element(
     tiles: Vec<Tile>,
     columns: usize,
     colors: Tokens,
-    details: bool,
+    look: GridLook,
     len: usize,
 ) -> AnyElement {
     crate::scrollbars::variable(
@@ -591,15 +670,15 @@ fn list_element(
                 &tiles[i * columns..(i * columns + columns).min(tiles.len())],
                 columns,
                 &colors,
-                details,
+                look,
             )
             .py(colors.space(1))
             .into_any_element()
         })
         .w_full()
-        .h(px(
-            (len as f32 * if details { 316. } else { 282. }).clamp(180., 540.)
-        )),
+        .h(px((len as f32
+            * if look == GridLook::Page { 316. } else { 282. })
+        .clamp(180., 540.))),
     )
     .into_any_element()
 }
@@ -607,19 +686,23 @@ fn list_element(
 /// The side of a map's picture, about that of a card in the map vault.
 const TILE: f32 = 224.;
 
-fn tile_grid(tiles: &[Tile], columns: usize, colors: &Tokens, details: bool) -> Div {
+fn tile_grid(tiles: &[Tile], columns: usize, colors: &Tokens, look: GridLook) -> Div {
     // A map is as large with one in the pool as with twenty.
     let gaps = 14. * (columns - 1) as f32;
     div()
         .w_full()
-        .max_w(px(TILE * columns as f32 + gaps))
+        .when(!matches!(look, GridLook::Large(_)), |grid| {
+            grid.max_w(px(TILE * columns as f32 + gaps))
+        })
         .grid()
         .grid_cols(columns as u16)
         .gap(px(14.))
-        .children(tiles.iter().map(|map| tile(map, colors, details)))
+        .children(tiles.iter().map(|map| tile(map, colors, look)))
 }
 
-fn tile(map: &Tile, colors: &Tokens, details: bool) -> Stateful<Div> {
+fn tile(map: &Tile, colors: &Tokens, look: GridLook) -> Stateful<Div> {
+    let details = look == GridLook::Page;
+    let size = (map.size.as_ref()).filter(|_| !matches!(look, GridLook::Large(_)));
     let label = if map.generated {
         t("tournaments.maps.generated")
     } else {
@@ -694,14 +777,12 @@ fn tile(map: &Tile, colors: &Tokens, details: bool) -> Stateful<Div> {
                         .font_weight(FontWeight::BOLD)
                         .child(label),
                 )
-                .children(map.size.as_ref().map(|size| {
+                .children(size.map(|size| {
                     div()
                         .flex_none()
-                        .rounded(colors.radius("pill"))
-                        .px(px(6.))
-                        .bg(picture_bg)
-                        .text_size(px(11.))
-                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_size(px(12.))
+                        .line_height(px(18.))
+                        .opacity(0.8)
                         .child(t_args("tournaments.maps.sizeShort", &[("size", size)]))
                 })),
         );
