@@ -459,6 +459,7 @@ impl Render for Editor {
                     .map(|base| {
                         div()
                             .id("tourney-news-editor-preview")
+                            .pr(crate::scrollbars::GUTTER)
                             .overflow_y_scrollbar()
                             .max_h(px(192.))
                             .child(

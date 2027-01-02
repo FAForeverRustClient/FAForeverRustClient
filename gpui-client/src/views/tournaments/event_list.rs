@@ -412,6 +412,7 @@ impl EventList {
             .w_full()
             .min_h_0(),
         )
+        .with_gutter()
     }
 
     pub(super) fn row(

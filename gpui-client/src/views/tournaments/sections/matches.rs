@@ -628,7 +628,13 @@ fn scoreboard(
             .min_w_0()
             .flex()
             .flex_col()
-            .when(slot == 1, |side| side.items_end().text_right())
+            .map(|side| {
+                if slot == 1 {
+                    side.items_end().text_right()
+                } else {
+                    side.items_start()
+                }
+            })
             .child(
                 // The names stand next to the score, the avatars outside them.
                 div()
@@ -1557,6 +1563,7 @@ impl Render for MatchDetails {
         });
         div()
             .id("tourney-match-dialog-scroll")
+            .pr(crate::scrollbars::GUTTER)
             .overflow_y_scrollbar()
             .max_h((window.viewport_size().height - px(180.)).max(px(160.)))
             .child(body.unwrap_or_else(|| muted(t("tournaments.matches.none"), colors)))

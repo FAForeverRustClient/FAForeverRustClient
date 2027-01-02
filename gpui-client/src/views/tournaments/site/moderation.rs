@@ -382,6 +382,7 @@ impl AccountForm {
         let disabled = busy(&self.core, cx);
         div()
             .id("tournament-account-results")
+            .pr(crate::scrollbars::GUTTER)
             .max_h(px(260.))
             .overflow_y_scrollbar()
             .child(

@@ -828,9 +828,9 @@ impl Render for TournamentsView {
             let layout = FrameLayout {
                 stacked_catalogue: stacked,
                 catalogue_width,
-                width: detail_width - px(34.),
-                narrow_detail: detail_width - px(34.) < px(860.),
-                narrow_rules: detail_width - px(34.) <= px(520.),
+                width: detail_width - px(42.),
+                narrow_detail: detail_width - px(42.) < px(860.),
+                narrow_rules: detail_width - px(42.) <= px(520.),
                 narrow_hero: detail_width < px(680.),
             };
             self.body(detail, &chrome, layout, cx).into_any_element()

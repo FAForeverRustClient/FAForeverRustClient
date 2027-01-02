@@ -315,50 +315,53 @@ impl Render for Captains {
         let palette = colors.clone();
         stack(colors)
             .child(muted(t("tournaments.draft.captainsHint"), colors))
-            .child(crate::scrollbars::uniform(
-                uniform_list("draft-captain-rows", len, move |range, _, cx| {
-                    range
-                        .map(|index| {
-                            let (id, name, rating) = &rows[index];
-                            let chosen = picked.contains(id);
-                            let id = id.clone();
-                            let form = entity.clone();
-                            div()
-                                .flex()
-                                .items_center()
-                                .justify_between()
-                                .h(px(38.))
-                                .border_b_1()
-                                .border_color(palette.border)
-                                .child(
-                                    Checkbox::new(("draft-pick-captain", index))
-                                        .text_label(cx, name.clone())
-                                        .checked(chosen)
-                                        .on_click(move |checked: &bool, _, cx| {
-                                            form.update(cx, |form, cx| {
-                                                form.selected.retain(|other| other != &id);
-                                                if *checked {
-                                                    form.selected.push(id.clone());
-                                                }
-                                                cx.notify();
-                                            })
-                                        }),
-                                )
-                                .child(muted(
-                                    rating.map_or_else(
-                                        || t("tournaments.standings.unplaced"),
-                                        |rating| rating.to_string(),
-                                    ),
-                                    &palette,
-                                ))
-                        })
-                        .collect::<Vec<_>>()
-                })
-                .h(px((len as f32 * 38.).min(f32::from(
-                    (window.viewport_size().height - px(250.)).max(px(120.)),
-                )))),
-                None,
-            ))
+            .child(
+                crate::scrollbars::uniform(
+                    uniform_list("draft-captain-rows", len, move |range, _, cx| {
+                        range
+                            .map(|index| {
+                                let (id, name, rating) = &rows[index];
+                                let chosen = picked.contains(id);
+                                let id = id.clone();
+                                let form = entity.clone();
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .justify_between()
+                                    .h(px(38.))
+                                    .border_b_1()
+                                    .border_color(palette.border)
+                                    .child(
+                                        Checkbox::new(("draft-pick-captain", index))
+                                            .text_label(cx, name.clone())
+                                            .checked(chosen)
+                                            .on_click(move |checked: &bool, _, cx| {
+                                                form.update(cx, |form, cx| {
+                                                    form.selected.retain(|other| other != &id);
+                                                    if *checked {
+                                                        form.selected.push(id.clone());
+                                                    }
+                                                    cx.notify();
+                                                })
+                                            }),
+                                    )
+                                    .child(muted(
+                                        rating.map_or_else(
+                                            || t("tournaments.standings.unplaced"),
+                                            |rating| rating.to_string(),
+                                        ),
+                                        &palette,
+                                    ))
+                            })
+                            .collect::<Vec<_>>()
+                    })
+                    .h(px((len as f32 * 38.).min(f32::from(
+                        (window.viewport_size().height - px(250.)).max(px(120.)),
+                    )))),
+                    None,
+                )
+                .with_gutter(),
+            )
             .child(
                 actions(colors).child(
                     button("draft-save-captains", t("tournaments.draft.saveCaptains"))

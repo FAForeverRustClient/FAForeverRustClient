@@ -680,6 +680,7 @@ fn list_element(
             * if look == GridLook::Page { 316. } else { 282. })
         .clamp(180., 540.))),
     )
+    .with_gutter()
     .into_any_element()
 }
 

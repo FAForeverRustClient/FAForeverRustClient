@@ -848,6 +848,7 @@ impl Render for RoundOne {
                 .child(
                     div()
                         .id("swiss-opening-pairs")
+                        .pr(crate::scrollbars::GUTTER)
                         .overflow_y_scrollbar()
                         .max_h((window.viewport_size().height - px(300.)).max(px(140.)))
                         .child(stack(colors).children(self.pairs.iter().enumerate().map(

@@ -391,6 +391,7 @@ impl Render for FfaEditor {
             .child(
                 div()
                     .id("ffa-entrants")
+                    .pr(crate::scrollbars::GUTTER)
                     .overflow_y_scrollbar()
                     .max_h((window.viewport_size().height - px(250.)).max(px(120.)))
                     .child(rows),

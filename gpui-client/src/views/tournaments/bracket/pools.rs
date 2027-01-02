@@ -199,6 +199,7 @@ pub(super) fn round_tools(
                                 };
                                 div()
                                     .id("round-pool-maps")
+                                    .pr(crate::scrollbars::GUTTER)
                                     .max_h((window.viewport_size().height - px(170.)).max(px(160.)))
                                     .overflow_y_scrollbar()
                                     .child(
@@ -446,6 +447,7 @@ impl Render for PoolPicker {
                 body.child(
                     div()
                         .id("round-pool-choices")
+                        .pr(crate::scrollbars::GUTTER)
                         .max_h(px(320.))
                         .overflow_y_scrollbar()
                         .child(stack(&colors).children(self.choices.iter().enumerate().map(

@@ -539,6 +539,7 @@ impl Render for ArticleForm {
             .child(
                 div()
                     .id("tournament-article-preview-scroll")
+                    .pr(crate::scrollbars::GUTTER)
                     .max_h(px(360.))
                     .overflow_y_scrollbar()
                     .child(rich_document(

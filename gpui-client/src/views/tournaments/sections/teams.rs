@@ -411,66 +411,69 @@ pub(super) fn render(
             let len = rows.len().div_ceil(columns);
             let palette = colors.clone();
             let core = d.core.clone();
-            group = group.child(crate::scrollbars::uniform(
-                uniform_list("tourney-free-agent-rows", len, move |range, _, cx| {
-                    range
-                        .map(|i| {
-                            div()
-                                .w_full()
-                                .grid()
-                                .grid_cols(columns as u16)
-                                .h(px(52.))
-                                .pb(palette.space(1))
-                                .gap(palette.space(2))
-                                .children(
-                                    rows[i * columns..((i + 1) * columns).min(rows.len())]
-                                        .iter()
-                                        .map(|(player, profile)| {
-                                            div()
-                                                .flex()
-                                                .min_w_0()
-                                                .items_center()
-                                                .gap(palette.space(2))
-                                                .px(palette.space(2))
-                                                .border_1()
-                                                .border_color(palette.border)
-                                                .rounded(palette.radius("md"))
-                                                .bg(palette.surface)
-                                                .child(
-                                                    div()
-                                                        .flex_none()
-                                                        .size(px(30.))
-                                                        .rounded(palette.radius("md"))
-                                                        .flex()
-                                                        .items_center()
-                                                        .justify_center()
-                                                        .bg(palette.surface_raised)
-                                                        .text_color(palette.muted)
-                                                        .child(icon("user").size(px(14.))),
-                                                )
-                                                .child(div().flex_1().min_w_0().child(
-                                                    shared::entrant_name_only(
-                                                        SharedString::from(player.id.clone()),
-                                                        &player.name,
-                                                        player.faf_id,
-                                                        profile.as_ref(),
-                                                        &core,
-                                                        cx,
-                                                    ),
-                                                ))
-                                                .children(player.rating.map(|rating| {
-                                                    muted(rating.to_string(), &palette)
-                                                        .text_size(px(12.))
-                                                }))
-                                        }),
-                                )
-                        })
-                        .collect::<Vec<_>>()
-                })
-                .w_full()
-                .h(px((52. * len as f32).min(1040.))),
-                None,
-            ));
+            group = group.child(
+                crate::scrollbars::uniform(
+                    uniform_list("tourney-free-agent-rows", len, move |range, _, cx| {
+                        range
+                            .map(|i| {
+                                div()
+                                    .w_full()
+                                    .grid()
+                                    .grid_cols(columns as u16)
+                                    .h(px(52.))
+                                    .pb(palette.space(1))
+                                    .gap(palette.space(2))
+                                    .children(
+                                        rows[i * columns..((i + 1) * columns).min(rows.len())]
+                                            .iter()
+                                            .map(|(player, profile)| {
+                                                div()
+                                                    .flex()
+                                                    .min_w_0()
+                                                    .items_center()
+                                                    .gap(palette.space(2))
+                                                    .px(palette.space(2))
+                                                    .border_1()
+                                                    .border_color(palette.border)
+                                                    .rounded(palette.radius("md"))
+                                                    .bg(palette.surface)
+                                                    .child(
+                                                        div()
+                                                            .flex_none()
+                                                            .size(px(30.))
+                                                            .rounded(palette.radius("md"))
+                                                            .flex()
+                                                            .items_center()
+                                                            .justify_center()
+                                                            .bg(palette.surface_raised)
+                                                            .text_color(palette.muted)
+                                                            .child(icon("user").size(px(14.))),
+                                                    )
+                                                    .child(div().flex_1().min_w_0().child(
+                                                        shared::entrant_name_only(
+                                                            SharedString::from(player.id.clone()),
+                                                            &player.name,
+                                                            player.faf_id,
+                                                            profile.as_ref(),
+                                                            &core,
+                                                            cx,
+                                                        ),
+                                                    ))
+                                                    .children(player.rating.map(|rating| {
+                                                        muted(rating.to_string(), &palette)
+                                                            .text_size(px(12.))
+                                                    }))
+                                            }),
+                                    )
+                            })
+                            .collect::<Vec<_>>()
+                    })
+                    .w_full()
+                    .h(px((52. * len as f32).min(1040.))),
+                    None,
+                )
+                .with_gutter(),
+            );
         }
         body = body.child(group);
     }
@@ -1422,6 +1425,7 @@ pub(super) fn choose_button_with(
                     .child(
                         div()
                             .id("tourney-options")
+                            .pr(crate::scrollbars::GUTTER)
                             .overflow_y_scrollbar()
                             .max_h(px(380.))
                             .child(stack(colors).children(choices.iter().enumerate().map(

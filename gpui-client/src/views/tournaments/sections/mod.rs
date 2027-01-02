@@ -574,51 +574,54 @@ fn audit_log(event: &Tourney, d: &DetailContext<'_>, cx: &App) -> Div {
             }
             let colors = colors.clone();
             let core = d.core.clone();
-            p.child(crate::scrollbars::variable(
-                state.clone(),
-                list(state, move |i, _, cx| {
-                    // Only the entries on screen are copied.
-                    let row = core.read(cx).read(|state| {
-                        let event = state.tourney.open_event()?;
-                        event.audit_log.get(i).cloned()
-                    });
-                    let Some(row) = row else {
-                        return div().into_any_element();
-                    };
-                    div()
-                        .id(("tourney-audit-record", i))
-                        .role(Role::ListItem)
-                        .w_full()
-                        .flex()
-                        .gap(colors.space(3))
-                        .text_size(px(13.))
-                        .border_b_1()
-                        .border_color(colors.border)
-                        .py(colors.space(2))
-                        .child(
-                            muted(
-                                row.at.map_or_else(
-                                    || t("tournaments.log.whenUnknown"),
-                                    |at| present::date(Some(at), true),
-                                ),
-                                &colors,
+            p.child(
+                crate::scrollbars::variable(
+                    state.clone(),
+                    list(state, move |i, _, cx| {
+                        // Only the entries on screen are copied.
+                        let row = core.read(cx).read(|state| {
+                            let event = state.tourney.open_event()?;
+                            event.audit_log.get(i).cloned()
+                        });
+                        let Some(row) = row else {
+                            return div().into_any_element();
+                        };
+                        div()
+                            .id(("tourney-audit-record", i))
+                            .role(Role::ListItem)
+                            .w_full()
+                            .flex()
+                            .gap(colors.space(3))
+                            .text_size(px(13.))
+                            .border_b_1()
+                            .border_color(colors.border)
+                            .py(colors.space(2))
+                            .child(
+                                muted(
+                                    row.at.map_or_else(
+                                        || t("tournaments.log.whenUnknown"),
+                                        |at| present::date(Some(at), true),
+                                    ),
+                                    &colors,
+                                )
+                                .w(px(126.))
+                                .flex_none(),
                             )
-                            .w(px(126.))
-                            .flex_none(),
-                        )
-                        .child(
-                            div()
-                                .w(px(84.))
-                                .flex_none()
-                                .truncate()
-                                .font_weight(FontWeight(550.))
-                                .child(row.by),
-                        )
-                        .child(div().flex_1().min_w_0().child(row.text))
-                        .into_any_element()
-                })
-                .h(px((len as f32 * 44.).clamp(80., 540.))),
-            ))
+                            .child(
+                                div()
+                                    .w(px(84.))
+                                    .flex_none()
+                                    .truncate()
+                                    .font_weight(FontWeight(550.))
+                                    .child(row.by),
+                            )
+                            .child(div().flex_1().min_w_0().child(row.text))
+                            .into_any_element()
+                    })
+                    .h(px((len as f32 * 44.).clamp(80., 540.))),
+                )
+                .with_gutter(),
+            )
         })
 }
 

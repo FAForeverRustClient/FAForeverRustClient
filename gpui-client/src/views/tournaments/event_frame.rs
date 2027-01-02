@@ -558,6 +558,8 @@ impl Frame {
                     .flex_col()
                     .gap(colors.space(4))
                     .p(colors.space(4))
+                    // The cards end before the page's scrollbar.
+                    .pr(crate::scrollbars::GUTTER + colors.space(2))
                     .children(self.proposal.map(|text| banner(text, colors.muted, colors)))
                     .children(publish)
                     .children(sections::pin_notice(context, cx))

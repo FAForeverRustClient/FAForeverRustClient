@@ -3,6 +3,10 @@ use gpui_kit::component::scroll::ScrollableElement;
 
 use super::*;
 
+/// The least a name and a number need before the table scrolls sideways.
+const NAME_WIDTH: f32 = 190.;
+const METRIC_WIDTH: f32 = 66.;
+
 struct Row {
     id: String,
     place: String,
@@ -349,27 +353,42 @@ fn table(
             .and_then(|(_, profile)| profile.as_ref()?.headline_rating())
             .is_some()
     });
-    let width = 210. + metrics.len() as f32 * 74. + result_width + if rated { 68. } else { 0. };
+    let width = 54.
+        + NAME_WIDTH
+        + metrics.len() as f32 * (METRIC_WIDTH + 8.)
+        + result_width
+        + if rated { METRIC_WIDTH + 8. } else { 0. }
+        + 32.
+        + f32::from(crate::scrollbars::GUTTER);
     let palette = colors.clone();
-    let cell = |text: String, width| div().w(px(width)).flex_none().truncate().child(text);
+    // Every column takes the same share, so they stand equally far apart; only
+    // where the room is short does one keep the least it needs.
+    let share = |least: f32| div().flex_1().min_w(px(least)).truncate();
+    let cell = move |text: String, least: f32| share(least).child(text);
     let labels = div()
         .flex()
         .items_center()
         .gap(colors.space(2))
         .h(px(32.))
         .px(colors.space(2))
+        .pr(colors.space(2) + crate::scrollbars::GUTTER)
         .bg(colors.surface_raised)
         .text_size(px(12.))
         .font_weight(FontWeight::SEMIBOLD)
         .text_color(colors.muted)
-        .child(cell(t("tournaments.standings.place"), 54.))
-        .child(div().flex_1().min_w_0().child(t(name_key)))
+        .child(
+            div()
+                .w(px(54.))
+                .flex_none()
+                .truncate()
+                .child(t("tournaments.standings.place")),
+        )
+        .child(cell(t(name_key), NAME_WIDTH))
         .when(rated, |labels| {
-            labels.child(cell(t("tournaments.entrants.ratingColumn"), 60.).text_right())
+            labels.child(cell(t("tournaments.entrants.ratingColumn"), METRIC_WIDTH))
         })
         .children(metrics.iter().map(|key| {
-            cell(t(key), 66.)
-                .text_right()
+            cell(t(key), METRIC_WIDTH)
                 .id(SharedString::from((*key).to_owned()))
                 .role(Role::ColumnHeader)
                 .aria_label(t(key))
@@ -401,114 +420,121 @@ fn table(
                             .flex()
                             .flex_col()
                             .child(labels)
-                            .child(crate::scrollbars::uniform(
-                                uniform_list("standings-rows", len, move |range, _, cx| {
-                                    range
-                                        .map(|index| {
-                                            let row = &rows[index];
-                                            let medal = match row.place.as_str() {
-                                                "1" => Some(palette.color("league-gold")),
-                                                "2" => Some(palette.color("league-silver")),
-                                                "3" => Some(palette.color("league-bronze")),
-                                                _ => None,
-                                            };
-                                            div()
-                                                .id((
-                                                    ElementId::from("standing"),
-                                                    SharedString::from(row.id.clone()),
-                                                ))
-                                                .role(Role::Row)
-                                                .aria_label(
-                                                    [row.place.as_str(), row.name.as_str()]
-                                                        .into_iter()
-                                                        .chain(
-                                                            row.numeric.iter().map(String::as_str),
-                                                        )
-                                                        .chain(std::iter::once(row.result.as_str()))
-                                                        .filter(|value| !value.is_empty())
-                                                        .collect::<Vec<_>>()
-                                                        .join(" · "),
-                                                )
-                                                .flex()
-                                                .items_center()
-                                                .w_full()
-                                                .h(px(38.))
-                                                .px(palette.space(2))
-                                                .gap(palette.space(2))
-                                                .border_t_1()
-                                                .border_color(palette.border)
-                                                .hover(|row| row.bg(palette.surface_hover))
-                                                .child(
-                                                    div().w(px(54.)).flex_none().child(
-                                                        div()
-                                                            .flex()
-                                                            .items_center()
-                                                            .justify_center()
-                                                            .w(px(24.))
-                                                            .h(px(22.))
-                                                            .rounded(palette.radius("sm"))
-                                                            .text_color(palette.muted)
-                                                            .when_some(medal, |rank, tone| {
-                                                                rank.text_color(tone)
-                                                                    .bg(tone.opacity(0.12))
-                                                                    .font_weight(
-                                                                        FontWeight::SEMIBOLD,
-                                                                    )
-                                                            })
-                                                            .child(row.place.clone()),
-                                                    ),
-                                                )
-                                                .child(
-                                                    div()
-                                                        .flex_1()
-                                                        .min_w_0()
-                                                        .truncate()
-                                                        .when(row.champion, |cell| {
-                                                            cell.font_weight(FontWeight::SEMIBOLD)
-                                                        })
-                                                        .child(
-                                                            if let Some((faf_id, profile)) =
-                                                                &row.player
-                                                            {
-                                                                shared::entrant_name_unrated(
-                                                                    "standing-player",
-                                                                    &row.name,
-                                                                    *faf_id,
-                                                                    profile.as_ref(),
-                                                                    &core,
-                                                                    cx,
-                                                                )
-                                                            } else {
-                                                                div()
-                                                                    .truncate()
-                                                                    .child(row.name.clone())
-                                                                    .into_any_element()
-                                                            },
-                                                        ),
-                                                )
-                                                .when(rated, |line| {
-                                                    let profile = row
-                                                        .player
-                                                        .as_ref()
-                                                        .and_then(|(_, profile)| profile.as_ref());
-                                                    line.child(
-                                                        shared::rating_cell(profile, &palette)
-                                                            .w(px(60.))
-                                                            .text_size(px(12.)),
+                            .child(
+                                crate::scrollbars::uniform(
+                                    uniform_list("standings-rows", len, move |range, _, cx| {
+                                        range
+                                            .map(|index| {
+                                                let row = &rows[index];
+                                                let medal = match row.place.as_str() {
+                                                    "1" => Some(palette.color("league-gold")),
+                                                    "2" => Some(palette.color("league-silver")),
+                                                    "3" => Some(palette.color("league-bronze")),
+                                                    _ => None,
+                                                };
+                                                div()
+                                                    .id((
+                                                        ElementId::from("standing"),
+                                                        SharedString::from(row.id.clone()),
+                                                    ))
+                                                    .role(Role::Row)
+                                                    .aria_label(
+                                                        [row.place.as_str(), row.name.as_str()]
+                                                            .into_iter()
+                                                            .chain(
+                                                                row.numeric
+                                                                    .iter()
+                                                                    .map(String::as_str),
+                                                            )
+                                                            .chain(std::iter::once(
+                                                                row.result.as_str(),
+                                                            ))
+                                                            .filter(|value| !value.is_empty())
+                                                            .collect::<Vec<_>>()
+                                                            .join(" · "),
                                                     )
-                                                })
-                                                .children(row.numeric.iter().map(|value| {
-                                                    cell(value.clone(), 66.).text_right()
-                                                }))
-                                                .children(result_key.map(|_| {
-                                                    cell(row.result.clone(), result_width)
-                                                }))
-                                        })
-                                        .collect::<Vec<_>>()
-                                })
-                                .h(px((len as f32 * 38.).min(456.))),
-                                None,
-                            )),
+                                                    .flex()
+                                                    .items_center()
+                                                    .w_full()
+                                                    .h(px(38.))
+                                                    .px(palette.space(2))
+                                                    .gap(palette.space(2))
+                                                    .border_t_1()
+                                                    .border_color(palette.border)
+                                                    .hover(|row| row.bg(palette.surface_hover))
+                                                    .child(
+                                                        div().w(px(54.)).flex_none().child(
+                                                            div()
+                                                                .flex()
+                                                                .items_center()
+                                                                .justify_center()
+                                                                .w(px(24.))
+                                                                .h(px(22.))
+                                                                .rounded(palette.radius("sm"))
+                                                                .text_color(palette.muted)
+                                                                .when_some(medal, |rank, tone| {
+                                                                    rank.text_color(tone)
+                                                                        .bg(tone.opacity(0.12))
+                                                                        .font_weight(
+                                                                            FontWeight::SEMIBOLD,
+                                                                        )
+                                                                })
+                                                                .child(row.place.clone()),
+                                                        ),
+                                                    )
+                                                    .child(
+                                                        share(NAME_WIDTH)
+                                                            .when(row.champion, |cell| {
+                                                                cell.font_weight(
+                                                                    FontWeight::SEMIBOLD,
+                                                                )
+                                                            })
+                                                            .child(
+                                                                if let Some((faf_id, profile)) =
+                                                                    &row.player
+                                                                {
+                                                                    shared::entrant_name_unrated(
+                                                                        "standing-player",
+                                                                        &row.name,
+                                                                        *faf_id,
+                                                                        profile.as_ref(),
+                                                                        &core,
+                                                                        cx,
+                                                                    )
+                                                                } else {
+                                                                    div()
+                                                                        .truncate()
+                                                                        .child(row.name.clone())
+                                                                        .into_any_element()
+                                                                },
+                                                            ),
+                                                    )
+                                                    .when(rated, |line| {
+                                                        let profile = row.player.as_ref().and_then(
+                                                            |(_, profile)| profile.as_ref(),
+                                                        );
+                                                        line.child(
+                                                            shared::rating_cell(profile, &palette)
+                                                                .flex_1()
+                                                                .min_w(px(METRIC_WIDTH))
+                                                                .text_left()
+                                                                .text_size(px(12.)),
+                                                        )
+                                                    })
+                                                    .children(row.numeric.iter().map(|value| {
+                                                        cell(value.clone(), METRIC_WIDTH)
+                                                    }))
+                                                    .children(result_key.map(|_| {
+                                                        cell(row.result.clone(), result_width)
+                                                    }))
+                                            })
+                                            .collect::<Vec<_>>()
+                                    })
+                                    .h(px((len as f32 * 38.).min(456.))),
+                                    None,
+                                )
+                                .with_gutter(),
+                            ),
                     )
                     .overflow_x_scrollbar()
                     .id("standings-scroll"),

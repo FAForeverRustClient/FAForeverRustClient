@@ -385,6 +385,7 @@ impl Render for SubmitForm {
         let label = t("tournaments.proposal.noteLabel");
         div()
             .id("proposal-submit-scroll")
+            .pr(crate::scrollbars::GUTTER)
             .max_h((window.viewport_size().height - px(160.)).max(px(180.)))
             .overflow_y_scrollbar()
             .child(
