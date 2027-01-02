@@ -2,6 +2,7 @@
 - Replay chat is split into columns for everyone and for each team, and lines to everyone are coloured by team.
 - The final result of a replay is shown as column charts for score, kills, mass, energy and units.
 - Build orders are drawn as lines over the whole game, one chart per kind of unit.
+- The replay details stay readable in small windows.
 - The activity chart lists what each player ordered in the selected minute, with unit and command pictures.
 - Replay events, players and the heatmap legend are arranged by team, and players show their country flag.
 - Lobby ratings, clans, divisions and start positions are listed in tables in the game options of a replay.
