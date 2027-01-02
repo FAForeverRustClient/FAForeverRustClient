@@ -489,6 +489,17 @@ fn lines(key: String, rows: Vec<Line>, event: &Tourney, d: &DetailContext<'_>) -
     let stated = rows
         .iter()
         .any(|line| matches!(line, Line::Match(row) if !row.status.is_empty()));
+    // Without room for everything on one line the status goes under the names,
+    // and in the narrowest window the names have the line to themselves.
+    let compact = d.width < px(760.);
+    let bare = d.width < px(560.);
+    let rated = rated && !bare;
+    let below = compact && stated;
+    let watchable = !compact
+        || rows
+            .iter()
+            .any(|line| matches!(line, Line::Match(row) if !row.replays.is_empty()));
+    let height = if below { TWO_LINE_ROW } else { ROW };
     let palette = colors.clone();
     let ui = d.ui.clone();
     let core = d.core.clone();
@@ -507,7 +518,7 @@ fn lines(key: String, rows: Vec<Line>, event: &Tourney, d: &DetailContext<'_>) -
                                 .aria_label(text.clone())
                                 .flex()
                                 .items_end()
-                                .h(px(ROW))
+                                .h(px(height))
                                 .w_full()
                                 .px(palette.space(2))
                                 .pb(px(7.))
@@ -520,7 +531,7 @@ fn lines(key: String, rows: Vec<Line>, event: &Tourney, d: &DetailContext<'_>) -
                                 .id(("swiss-standing", i))
                                 .flex()
                                 .items_end()
-                                .h(px(ROW))
+                                .h(px(height))
                                 .w_full()
                                 .px(palette.space(2))
                                 .pb(px(6.))
@@ -554,6 +565,11 @@ fn lines(key: String, rows: Vec<Line>, event: &Tourney, d: &DetailContext<'_>) -
                     let rating = |player: &Option<(Option<i32>, PlayerSummary)>| {
                         shared::rating_cell(player.as_ref().map(|(_, profile)| profile), &palette)
                     };
+                    let entrant = if bare {
+                        shared::entrant_name_only
+                    } else {
+                        shared::entrant_name_unrated
+                    };
                     let ui = ui.clone();
                     let core = core.clone();
                     let event_id = event_id.clone();
@@ -565,7 +581,7 @@ fn lines(key: String, rows: Vec<Line>, event: &Tourney, d: &DetailContext<'_>) -
                         ))
                         .role(Role::ListItem)
                         .flex()
-                        .h(px(ROW))
+                        .h(px(height))
                         .w_full()
                         .items_center()
                         .gap(palette.space(3))
@@ -575,12 +591,12 @@ fn lines(key: String, rows: Vec<Line>, event: &Tourney, d: &DetailContext<'_>) -
                         .when(*own, |row| row.bg(palette.accent.opacity(0.07)))
                         .when(*live, |row| row.bg(palette.ok.opacity(0.08)))
                         .hover(|row| row.bg(palette.surface_hover))
-                        .child(
-                            div()
+                        .child({
+                            let names = div()
                                 .flex()
                                 .items_center()
                                 .gap(palette.space(2))
-                                .flex_1()
+                                .w_full()
                                 .min_w_0()
                                 .child(
                                     div()
@@ -595,16 +611,14 @@ fn lines(key: String, rows: Vec<Line>, event: &Tourney, d: &DetailContext<'_>) -
                                             name.flex().justify_end()
                                         })
                                         .child(match &players[0] {
-                                            Some((faf_id, profile)) => {
-                                                shared::entrant_name_unrated(
-                                                    ("swiss-player", 0usize),
-                                                    &sides[0],
-                                                    *faf_id,
-                                                    Some(profile),
-                                                    &core,
-                                                    cx,
-                                                )
-                                            }
+                                            Some((faf_id, profile)) => entrant(
+                                                ("swiss-player", 0usize),
+                                                &sides[0],
+                                                *faf_id,
+                                                Some(profile),
+                                                &core,
+                                                cx,
+                                            ),
                                             None => sides[0].clone().into_any_element(),
                                         }),
                                 )
@@ -629,21 +643,31 @@ fn lines(key: String, rows: Vec<Line>, event: &Tourney, d: &DetailContext<'_>) -
                                             name.font_weight(FontWeight::SEMIBOLD)
                                         })
                                         .child(match &players[1] {
-                                            Some((faf_id, profile)) => {
-                                                shared::entrant_name_unrated(
-                                                    ("swiss-player", 1usize),
-                                                    &sides[1],
-                                                    *faf_id,
-                                                    Some(profile),
-                                                    &core,
-                                                    cx,
-                                                )
-                                            }
+                                            Some((faf_id, profile)) => entrant(
+                                                ("swiss-player", 1usize),
+                                                &sides[1],
+                                                *faf_id,
+                                                Some(profile),
+                                                &core,
+                                                cx,
+                                            ),
                                             None => sides[1].clone().into_any_element(),
                                         }),
-                                ),
-                        )
-                        .when(stated, |row| {
+                                );
+                            div().flex_1().min_w_0().child(names).when(
+                                below && !status.is_empty(),
+                                |cell| {
+                                    cell.child(
+                                        muted(status.clone(), &palette)
+                                            .text_size(px(11.))
+                                            .line_height(px(15.))
+                                            .text_center()
+                                            .truncate(),
+                                    )
+                                },
+                            )
+                        })
+                        .when(stated && !below, |row| {
                             row.child(
                                 muted(status.clone(), &palette)
                                     .text_size(px(11.))
@@ -654,19 +678,21 @@ fn lines(key: String, rows: Vec<Line>, event: &Tourney, d: &DetailContext<'_>) -
                             )
                         })
                         // The place is kept, so the buttons after it line up.
-                        .child(
-                            div()
-                                .flex_none()
-                                .w(px(44.))
-                                .flex()
-                                .justify_center()
-                                .children(elimination::replay_menu(
-                                    replays,
-                                    hide_count,
-                                    palette.muted,
-                                    &core,
-                                )),
-                        )
+                        .when(watchable, |row| {
+                            row.child(
+                                div()
+                                    .flex_none()
+                                    .w(px(44.))
+                                    .flex()
+                                    .justify_center()
+                                    .children(elimination::replay_menu(
+                                        replays,
+                                        hide_count,
+                                        palette.muted,
+                                        &core,
+                                    )),
+                            )
+                        })
                         .when(!is_bye, |row| {
                             let id = id.clone();
                             row.child(
@@ -695,12 +721,13 @@ fn lines(key: String, rows: Vec<Line>, event: &Tourney, d: &DetailContext<'_>) -
                 .collect::<Vec<_>>()
         })
         .w_full()
-        .h(px(ROW * count as f32)),
+        .h(px(height * count as f32)),
     )
 }
 
-/// The height of a line of a round.
+/// The height of a line of a round, and of one with the status under the names.
 const ROW: f32 = 40.;
+const TWO_LINE_ROW: f32 = 54.;
 
 pub(super) fn round_one_button(
     event: &Tourney,

@@ -488,7 +488,9 @@ impl Frame {
         cx: &mut Context<TournamentsView>,
     ) -> impl IntoElement {
         let colors = context.colors;
-        let hero = self.hero(narrow_hero, colors, cx).into_any_element();
+        let hero = self
+            .hero(narrow_hero, context.width, colors, cx)
+            .into_any_element();
         let navigation = self.navigation(section, colors, cx);
         let publish = self
             .publish
@@ -591,6 +593,7 @@ impl Frame {
     fn hero(
         &self,
         narrow: bool,
+        width: Pixels,
         colors: &Tokens,
         cx: &mut Context<TournamentsView>,
     ) -> impl IntoElement {
@@ -601,7 +604,8 @@ impl Frame {
         // lies a blur of the same picture, so the head takes on its colours.
         let pictured = self.banner.is_some() && !narrow;
         let cover = self.banner.as_ref().filter(|_| !narrow).map(|src| {
-            crate::http::pictures::poster(src.clone(), px(HERO_HEIGHT), px(520.))
+            // A wide banner gets smaller before the name runs out of room.
+            crate::http::pictures::poster(src.clone(), px(HERO_HEIGHT), px(520.).min(width * 0.4))
                 .flex_none()
                 .rounded(colors.radius("md"))
                 .object_fit(ObjectFit::Contain)

@@ -502,12 +502,11 @@ impl TournamentsView {
                 ))
             });
         let access = self.site.render_access(window, cx);
-        // The tabs keep their width and the tools take the rest, wrapping among
-        // themselves on the right when a narrow window has no room for them.
-        let narrow = window.viewport_size().width <= px(900.);
+        // The tabs keep their width. Without room for the tools beside them the
+        // tools go on a line of their own, and only then wrap among themselves.
         div()
             .flex()
-            .when(narrow, |row| row.flex_wrap())
+            .flex_wrap()
             .items_end()
             .justify_between()
             .gap_x(px(4.))
@@ -521,7 +520,7 @@ impl TournamentsView {
                     .flex_wrap()
                     .items_center()
                     .justify_end()
-                    .min_w_0()
+                    .ml_auto()
                     .max_w_full()
                     .gap_x(px(7.))
                     .gap_y(colors.space(2))
@@ -531,60 +530,77 @@ impl TournamentsView {
                         |tools| tools.child(self.display_controls(detail.organiser, cx)),
                     )
                     .children(hosting_note)
-                    .children(access)
-                    .when(
-                        chrome.hosting.allowed
-                            || (account.proposals && account.oauth && chrome.hosting.logged_in),
-                        |tools| {
-                            let core = self.core.clone();
-                            let view = cx.weak_entity();
-                            let proposal_only = !chrome.hosting.allowed;
-                            let can_propose = account.proposals && account.oauth;
-                            tools.child(
-                                crate::controls::button("tourney-create")
-                                    .h(px(32.))
-                                    .icon(IconName::Plus)
-                                    .primary()
-                                    .label(t(if proposal_only {
-                                        "tournaments.form.proposeButton"
-                                    } else {
-                                        "tournaments.form.createTitle"
-                                    }))
-                                    .disabled(chrome.busy)
-                                    .on_click(move |_, window, cx| {
-                                        manage::open_create(
-                                            &core,
-                                            view.clone(),
-                                            proposal_only,
-                                            can_propose,
-                                            window,
-                                            cx,
-                                        )
-                                    }),
+                    // These stay together, so that no single icon is left on a
+                    // line of its own.
+                    .child(
+                        div()
+                            .flex()
+                            .flex_wrap()
+                            .items_center()
+                            .justify_end()
+                            .max_w_full()
+                            .gap_x(px(7.))
+                            .gap_y(colors.space(2))
+                            .children(access)
+                            .when(
+                                chrome.hosting.allowed
+                                    || (account.proposals
+                                        && account.oauth
+                                        && chrome.hosting.logged_in),
+                                |tools| {
+                                    let core = self.core.clone();
+                                    let view = cx.weak_entity();
+                                    let proposal_only = !chrome.hosting.allowed;
+                                    let can_propose = account.proposals && account.oauth;
+                                    tools.child(
+                                        crate::controls::button("tourney-create")
+                                            .h(px(32.))
+                                            .icon(IconName::Plus)
+                                            .primary()
+                                            .label(t(if proposal_only {
+                                                "tournaments.form.proposeButton"
+                                            } else {
+                                                "tournaments.form.createTitle"
+                                            }))
+                                            .disabled(chrome.busy)
+                                            .on_click(move |_, window, cx| {
+                                                manage::open_create(
+                                                    &core,
+                                                    view.clone(),
+                                                    proposal_only,
+                                                    can_propose,
+                                                    window,
+                                                    cx,
+                                                )
+                                            }),
+                                    )
+                                },
                             )
-                        },
-                    )
-                    .when(account.site_admin_account, |tools| {
-                        tools.child(
-                            crate::controls::button("tourney-stand-down")
-                                .h(px(32.))
-                                .disabled(chrome.busy)
-                                .label(t(if stand_down {
-                                    "tournaments.site.powersOff"
-                                } else {
-                                    "tournaments.site.powersOn"
-                                }))
-                                .tooltip(t(if stand_down {
-                                    "tournaments.site.powersOffTitle"
-                                } else {
-                                    "tournaments.site.powersOnTitle"
-                                }))
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    this.write_site(SiteWrite::StandDown { on: !stand_down }, cx)
-                                })),
-                        )
-                    })
-                    .child(website),
+                            .when(account.site_admin_account, |tools| {
+                                tools.child(
+                                    crate::controls::button("tourney-stand-down")
+                                        .h(px(32.))
+                                        .disabled(chrome.busy)
+                                        .label(t(if stand_down {
+                                            "tournaments.site.powersOff"
+                                        } else {
+                                            "tournaments.site.powersOn"
+                                        }))
+                                        .tooltip(t(if stand_down {
+                                            "tournaments.site.powersOffTitle"
+                                        } else {
+                                            "tournaments.site.powersOnTitle"
+                                        }))
+                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                            this.write_site(
+                                                SiteWrite::StandDown { on: !stand_down },
+                                                cx,
+                                            )
+                                        })),
+                                )
+                            })
+                            .child(website),
+                    ),
             )
     }
 
@@ -612,12 +628,14 @@ impl TournamentsView {
             .role(Role::Group)
             .aria_label(t("tournaments.display.title"))
             .flex()
-            .flex_wrap()
+            .max_w_full()
             .items_center()
             .gap(colors.space(2))
             .child(
                 div()
                     .flex()
+                    .flex_wrap()
+                    .min_w_0()
                     .items_center()
                     .gap(px(2.))
                     .p(px(2.))

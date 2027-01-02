@@ -2138,11 +2138,14 @@ fn veto_card(event: &Tourney, id: &str, state: &AppState, d: &DetailContext<'_>,
         .min_w_0()
         .gap(px(8.))
         .child(
-            maps::thumbnail(event, id, state, d, cx)
-                .w_full()
-                .max_w(px(MAP_CARD))
-                .aspect_ratio(1.)
-                .rounded(d.colors.radius("md")),
+            // The limit stands around the picture: on the picture itself the
+            // card stays as tall as one without a limit would be.
+            div().w_full().max_w(px(MAP_CARD)).child(
+                maps::thumbnail(event, id, state, d, cx)
+                    .w_full()
+                    .aspect_ratio(1.)
+                    .rounded(d.colors.radius("md")),
+            ),
         )
 }
 

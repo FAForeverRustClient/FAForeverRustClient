@@ -6,6 +6,8 @@ use super::*;
 /// The picture and its gap before a player's name.
 const AVATAR_WIDTH: f32 = 64.;
 const PLACE_WIDTH: f32 = 46.;
+/// The least a narrow window leaves a name, its picture included.
+const LEAST_NAME: f32 = 116.;
 /// What a panel's padding and border take on both sides together.
 const PANEL_EDGES: f32 = 42.;
 
@@ -412,9 +414,19 @@ fn tables(list: Vec<Table>, d: &DetailContext<'_>) -> Div {
     for widths in &mut widths {
         widths.name = name;
     }
-    let width = (widths.iter())
-        .map(|widths| widths.total(d.colors))
-        .fold(0., f32::max);
+    let widest = |widths: &[Widths]| {
+        (widths.iter())
+            .map(|widths| widths.total(d.colors))
+            .fold(0., f32::max)
+    };
+    // In a narrow window long names are cut before the table scrolls sideways.
+    let over = widest(&widths) + PANEL_EDGES - f32::from(d.width);
+    if over > 0. {
+        for widths in &mut widths {
+            widths.name = (name - over).max(LEAST_NAME.min(name));
+        }
+    }
+    let width = widest(&widths);
     stack(d.colors).children(
         list.into_iter()
             .zip(widths)
@@ -442,6 +454,7 @@ fn table(table: Table, widths: Widths, width: f32, d: &DetailContext<'_>) -> Div
     let colors = d.colors;
     let core = d.core.clone();
     let len = rows.len();
+    let scrolls = width + PANEL_EDGES > f32::from(d.width);
     let gap = f32::from(colors.space(3));
     let palette = colors.clone();
     let cell = |text: String, width| div().w(px(width)).flex_none().truncate().child(text);
@@ -492,6 +505,8 @@ fn table(table: Table, widths: Widths, width: f32, d: &DetailContext<'_>) -> Div
                         .child(
                             div()
                                 .min_w(px(width))
+                                // The bar lies over the foot of what it scrolls.
+                                .when(scrolls, |table| table.pb(crate::scrollbars::GUTTER))
                                 .flex()
                                 .flex_col()
                                 .child(labels)

@@ -22,6 +22,16 @@ pub(super) fn render(
 ) -> Div {
     let colors = d.colors;
     let base = &state.asset_base;
+    // The results share the width with the column beside them.
+    let beside = if d.narrow {
+        px(0.)
+    } else {
+        (d.width * 0.34).clamp(px(260.), px(400.)) + colors.space(4)
+    };
+    let main_context = DetailContext {
+        width: d.width - beside,
+        ..*d
+    };
     let mut main = stack(colors).gap(colors.space(4));
     if event.imported {
         main = main.child(
@@ -132,7 +142,13 @@ pub(super) fn render(
                         t("tournaments.overview.nowPlaying"),
                         colors,
                     ))
-                    .child(result_rows("tourney-live", event, live, state, d)),
+                    .child(result_rows(
+                        "tourney-live",
+                        event,
+                        live,
+                        state,
+                        &main_context,
+                    )),
             );
         }
         let recent = recent_results(event);
@@ -164,7 +180,7 @@ pub(super) fn render(
                 .child(if recent.is_empty() {
                     muted(t("tournaments.overview.noResults"), colors)
                 } else {
-                    result_rows("tourney-recent", event, recent, state, d)
+                    result_rows("tourney-recent", event, recent, state, &main_context)
                 }),
         );
     }
