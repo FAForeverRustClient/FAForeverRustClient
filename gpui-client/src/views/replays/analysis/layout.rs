@@ -125,6 +125,22 @@ pub(super) fn table_row(id: impl Into<ElementId>, colors: &Tokens) -> Stateful<D
         .text_size(px(13.))
 }
 
+/// A line over the rows that belong together, such as a team's.
+pub(super) fn group_head(title: String, colors: &Tokens) -> Div {
+    div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_between()
+        .px(px(14.))
+        .py(px(6.))
+        .bg(colors.surface_raised)
+        .border_b_1()
+        .border_color(colors.border.opacity(0.5))
+        .text_size(px(12.))
+        .child(div().font_weight(FontWeight::SEMIBOLD).child(title))
+}
+
 /// What a tab shows in place of its contents, in the middle of the pane.
 pub(super) fn empty_state(icon_name: &str, text: String, cx: &App) -> Div {
     let colors = tokens(cx);

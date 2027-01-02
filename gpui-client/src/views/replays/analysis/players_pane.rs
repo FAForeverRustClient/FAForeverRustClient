@@ -10,7 +10,7 @@ use crate::theme::tokens;
 use crate::views::leaderboard::format;
 
 use super::icons::faction_icon;
-use super::layout::{column, empty_state, tab_pane, table_card, table_head, table_row};
+use super::layout::{column, empty_state, group_head, tab_pane, table_card, table_head, table_row};
 use super::model::{
     activity_rows, analysed_players, format_game_time, is_observer_team, player_color_hsla,
     team_title,
@@ -134,18 +134,7 @@ impl ReplayInsightsDialog {
         for group in &groups {
             if let Some(title) = &group.title {
                 rows.push(
-                    div()
-                        .flex()
-                        .flex_none()
-                        .items_center()
-                        .justify_between()
-                        .px(px(14.))
-                        .py(px(6.))
-                        .bg(colors.surface_raised)
-                        .border_b_1()
-                        .border_color(colors.border.opacity(0.5))
-                        .text_size(px(12.))
-                        .child(div().font_weight(FontWeight::SEMIBOLD).child(title.clone()))
+                    group_head(title.clone(), colors)
                         .child(div().text_color(colors.muted).child(t_count(
                             "replays.detail.playerCount",
                             group.players.len() as i64,

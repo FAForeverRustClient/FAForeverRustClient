@@ -1,9 +1,9 @@
-//! Game stats tab: what each player ordered built over the whole game as
-//! lines, and the simulation's own totals as a table.
+//! Game stats tab: the simulation's own totals as column charts, and what each
+//! player ordered built over the whole game as lines.
 //!
 //! A replay records orders, not their outcome: score, resources and losses
 //! are in the file once, written when the game ended. So the lines are made
-//! of the build orders, and the totals stay a table.
+//! of the build orders, and the totals have no course.
 
 use std::cell::Cell;
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -11,7 +11,7 @@ use std::rc::Rc;
 use std::sync::{Arc, Weak};
 
 use faf_domain::protocol::unit_history::{UnitKind, UnitRole, UnitSummary};
-use faf_domain::state::{ReplayAnalysis, ReplayPlayerStats};
+use faf_domain::state::{ReplayAnalysis, ReplayPlayerStats, ReplayResourceStat};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 
@@ -19,18 +19,14 @@ use crate::i18n::t;
 use crate::theme::tokens;
 use crate::views::leaderboard::format;
 
-use super::layout::{
-    column, empty_state, player_dot, player_pill, segment, segments, table_card, table_head,
-    table_row,
-};
+use super::layout::{empty_state, player_dot, player_pill, segment, segments, table_card};
 use super::model::{
     axis_label, chart_players, compact_number, format_game_time, player_color_hsla,
-    sort_by_position, AnalysedPlayer, COMMAND_IDS,
+    sort_by_position, team_title, AnalysedPlayer, COMMAND_IDS,
 };
 use super::{chart_frame, ReplayInsightsDialog};
 
 const NORMAL_HEIGHT: f32 = 240.;
-const ZOOMED_HEIGHT: f32 = 460.;
 const PAD_LEFT: f32 = 46.;
 const PAD_RIGHT: f32 = 14.;
 const PAD_TOP: f32 = 10.;
@@ -41,8 +37,8 @@ const SAMPLES: usize = 300;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub(super) enum StatsTab {
     #[default]
-    Course,
     Totals,
+    Course,
 }
 
 /// What a build order is counted under, one chart each.
@@ -233,8 +229,8 @@ impl ReplayInsightsDialog {
 
         let both = has_totals && !self.game_stats.courses.is_empty();
         let tab_bar = both.then(|| {
-            let order = [StatsTab::Course, StatsTab::Totals];
-            let names = ["replays.insights.course", "replays.insights.totals"];
+            let order = [StatsTab::Totals, StatsTab::Course];
+            let names = ["replays.insights.totals", "replays.insights.course"];
             segments("replay-stats-tabs", &colors)
                 .role(Role::TabList)
                 .aria_label(t("replays.insights.statsTabsAria"))
@@ -278,7 +274,12 @@ impl ReplayInsightsDialog {
         if active == StatsTab::Totals {
             return pane
                 .children(tab_bar.map(|bar| div().flex().child(bar)))
-                .child(totals_table(&analysis.stats, cx))
+                .child(totals_charts(
+                    &analysis.stats,
+                    &self.game_stats.players,
+                    width,
+                    cx,
+                ))
                 .into_any_element();
         }
 
@@ -286,7 +287,7 @@ impl ReplayInsightsDialog {
         let kinds: Vec<BuildKind> = self.game_stats.courses.iter().map(|c| c.kind).collect();
         let charts: Vec<AnyElement> = kinds
             .into_iter()
-            .filter_map(|kind| self.render_course(kind, analysis.ticks, false, cx))
+            .filter_map(|kind| self.render_course(kind, analysis.ticks, None, cx))
             .collect();
         pane.child(
             div()
@@ -340,12 +341,13 @@ impl ReplayInsightsDialog {
         &mut self,
         kind: BuildKind,
         analysis: &Arc<ReplayAnalysis>,
+        height: f32,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let units = self.cached_units.clone();
         self.game_stats.sync(analysis, &units);
         let legend = self.stats_legend("stats-leg-z", cx);
-        let chart = self.render_course(kind, analysis.ticks, true, cx);
+        let chart = self.render_course(kind, analysis.ticks, Some(height), cx);
         div()
             .flex()
             .flex_col()
@@ -355,11 +357,12 @@ impl ReplayInsightsDialog {
             .into_any_element()
     }
 
+    /// `enlarged` is the height of the plot in the dialog that shows it alone.
     fn render_course(
         &mut self,
         kind: BuildKind,
         ticks: u32,
-        zoomed: bool,
+        enlarged: Option<f32>,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let colors = tokens(cx).clone();
@@ -369,7 +372,8 @@ impl ReplayInsightsDialog {
             .iter()
             .find(|course| course.kind == kind)?
             .clone();
-        let height = if zoomed { ZOOMED_HEIGHT } else { NORMAL_HEIGHT };
+        let zoomed = enlarged.is_some();
+        let height = enlarged.unwrap_or(NORMAL_HEIGHT);
         let chart_id = format!("{kind:?}{}", if zoomed { "-zoom" } else { "" });
         let bounds_cell = self.game_stats.bounds_cell(&chart_id);
         let peak = course.peak.max(1);
@@ -611,59 +615,205 @@ impl ReplayInsightsDialog {
     }
 }
 
-/// The simulation's totals at the end of the game, the best score first.
-fn totals_table(stats: &[ReplayPlayerStats], cx: &App) -> Div {
-    const NAME: f32 = 0.19;
-    const VALUE: f32 = 0.09;
+/// A player's column in a totals chart.
+struct Total<'a> {
+    stats: &'a ReplayPlayerStats,
+    team: i32,
+    color: Hsla,
+}
+
+/// The simulation's totals at the end of the game: a chart per figure with a
+/// column per player, the teams apart.
+fn totals_charts(
+    stats: &[ReplayPlayerStats],
+    players: &[AnalysedPlayer],
+    width: f32,
+    cx: &App,
+) -> Div {
     let colors = tokens(cx);
-    let heads = [
-        t("replays.insights.score"),
-        t("replays.insights.mass"),
-        t("replays.insights.massWasted"),
-        t("replays.insights.energy"),
-        t("replays.insights.energyWasted"),
-        t("replays.insights.built"),
-        t("replays.insights.kills"),
-        t("replays.insights.lost"),
-        t("replays.insights.ratio"),
-    ];
-    let mut players: Vec<&ReplayPlayerStats> = stats.iter().collect();
-    players.sort_by_key(|player| std::cmp::Reverse(player.score));
-    let rows = players.into_iter().enumerate().map(|(ix, player)| {
-        let resource = |key: &str| player.resources.iter().find(|entry| entry.resource == key);
-        let collected =
-            |key: &str| compact_number(f64::from(resource(key).map_or(0, |entry| entry.total)));
-        let wasted =
-            |key: &str| compact_number(f64::from(resource(key).map_or(0, |entry| entry.excess)));
-        let ratio = f64::from(player.kills.count) / f64::from(player.lost.count.max(1));
-        let values = [
-            format::number(i64::from(player.score)),
-            collected("massin"),
-            wasted("massout"),
-            collected("energyin"),
-            wasted("energyout"),
-            format::number(i64::from(player.built.count)),
-            format::number(i64::from(player.kills.count)),
-            format::number(i64::from(player.lost.count)),
-            axis_label(ratio, ratio),
-        ];
-        table_row(("replay-stats-total", ix), colors)
-            .child(
-                column(NAME)
-                    .truncate()
-                    .font_weight(FontWeight::MEDIUM)
-                    .child(player.name.clone()),
+    // In the order of the players, by team and position.
+    let mut totals: Vec<(usize, Total)> = stats
+        .iter()
+        .map(|stats| {
+            let seat = players.iter().position(|player| player.name == stats.name);
+            let player = seat.map(|seat| &players[seat]);
+            (
+                seat.unwrap_or(usize::MAX),
+                Total {
+                    stats,
+                    team: player.map_or(0, |player| player.team),
+                    color: player.map_or(colors.accent, |player| {
+                        player_color_hsla(player.color_index)
+                    }),
+                },
             )
-            .children(values.map(|value| column(VALUE).text_right().child(value)))
-    });
-    table_card(false, cx)
-        .child(
-            table_head(colors)
-                .h(px(44.))
-                .child(column(NAME).child(crate::i18n::label("replays.insights.player")))
-                .children(heads.map(|head| column(VALUE).text_right().child(head))),
+        })
+        .collect();
+    totals.sort_by_key(|(seat, _)| *seat);
+    let totals: Vec<Total> = totals.into_iter().map(|(_, total)| total).collect();
+
+    type Figure = fn(&ReplayPlayerStats) -> f64;
+    let charts: [(&str, Figure); 10] = [
+        ("replays.insights.score", |p| f64::from(p.score)),
+        ("replays.insights.killDeath", |p| {
+            f64::from(p.kills.count) / f64::from(p.lost.count.max(1))
+        }),
+        ("replays.insights.massCollected", |p| {
+            resource(p, "massin", |entry| entry.total)
+        }),
+        ("replays.insights.massReclaimed", |p| {
+            resource(p, "massin", |entry| entry.reclaimed)
+        }),
+        ("replays.insights.massWasted", |p| {
+            resource(p, "massout", |entry| entry.excess)
+        }),
+        ("replays.insights.energyCollected", |p| {
+            resource(p, "energyin", |entry| entry.total)
+        }),
+        ("replays.insights.unitsBuilt", |p| f64::from(p.built.count)),
+        ("replays.insights.unitsKilled", |p| f64::from(p.kills.count)),
+        ("replays.insights.unitsLost", |p| f64::from(p.lost.count)),
+        ("replays.insights.massKilled", |p| f64::from(p.kills.mass)),
+    ];
+    div()
+        .grid()
+        .grid_cols(if width >= 860. { 2 } else { 1 })
+        .gap(colors.space(3))
+        .children(
+            charts
+                .into_iter()
+                .enumerate()
+                .map(|(ix, (title, figure))| column_chart(ix, t(title), &totals, figure, cx)),
         )
-        .children(rows)
+}
+
+fn resource(
+    player: &ReplayPlayerStats,
+    key: &str,
+    pick: impl Fn(&ReplayResourceStat) -> i32,
+) -> f64 {
+    let entry = player.resources.iter().find(|entry| entry.resource == key);
+    f64::from(entry.map_or(0, pick))
+}
+
+fn column_chart(
+    chart: usize,
+    title: String,
+    totals: &[Total],
+    figure: fn(&ReplayPlayerStats) -> f64,
+    cx: &App,
+) -> Div {
+    /// The tallest column, and the line above it for its value.
+    const COLUMN_HEIGHT: f32 = 150.;
+    const VALUE_HEIGHT: f32 = 18.;
+    let colors = tokens(cx);
+    let values: Vec<f64> = totals
+        .iter()
+        .map(|total| figure(total.stats).max(0.))
+        .collect();
+    let peak = values.iter().copied().fold(0., f64::max);
+    let has_teams = totals.iter().any(|total| total.team > 1);
+
+    let slot = |ix: usize| {
+        let (total, value) = (&totals[ix], values[ix]);
+        let share = if peak > 0. { value / peak } else { 0. };
+        let name = total.stats.name.clone();
+        let tooltip = if peak < 10. {
+            format!("{name}: {value:.2}")
+        } else {
+            format!("{name}: {}", format::number(value.round() as i64))
+        };
+        div()
+            .id(("replay-total", chart * 1_000 + ix))
+            .role(Role::Image)
+            .aria_label(format!("{title}, {tooltip}"))
+            .tooltip(move |window, cx| {
+                gpui_kit::component::tooltip::Tooltip::new(tooltip.clone()).build(window, cx)
+            })
+            .flex_1()
+            .min_w_0()
+            .flex()
+            .flex_col()
+            .items_center()
+            .child(
+                div()
+                    .w_full()
+                    .h(px(COLUMN_HEIGHT + VALUE_HEIGHT))
+                    .flex()
+                    .flex_col()
+                    .justify_end()
+                    .items_center()
+                    .px(px(3.))
+                    .border_b_1()
+                    .border_color(colors.border_strong)
+                    .child(
+                        div()
+                            .h(px(VALUE_HEIGHT))
+                            .flex_none()
+                            .text_size(px(11.))
+                            .whitespace_nowrap()
+                            .child(axis_label(value, peak)),
+                    )
+                    .child(
+                        div()
+                            .w_full()
+                            .max_w(px(44.))
+                            .flex_none()
+                            .h(px((share as f32 * COLUMN_HEIGHT).max(1.)))
+                            .rounded_t(px(4.))
+                            .bg(total.color),
+                    ),
+            )
+            .child(
+                div()
+                    .w_full()
+                    .pt(px(5.))
+                    .px(px(2.))
+                    .text_center()
+                    .truncate()
+                    .text_size(px(11.))
+                    .child(name),
+            )
+    };
+    let mut teams: Vec<(i32, Vec<usize>)> = Vec::new();
+    for (ix, total) in totals.iter().enumerate() {
+        match teams.last_mut() {
+            Some((team, members)) if *team == total.team => members.push(ix),
+            _ => teams.push((total.team, vec![ix])),
+        }
+    }
+    let count = totals.len().max(1) as f32;
+    let groups: Vec<Div> = teams
+        .into_iter()
+        .map(|(team, members)| {
+            div()
+                .w(relative(members.len() as f32 / count))
+                .min_w_0()
+                .flex()
+                .flex_col()
+                .gap(px(4.))
+                .child(div().flex().children(members.into_iter().map(slot)))
+                .when(has_teams && team > 1, |group| {
+                    group.child(
+                        div()
+                            .text_center()
+                            .text_size(px(11.))
+                            .text_color(colors.muted)
+                            .child(team_title(team)),
+                    )
+                })
+        })
+        .collect();
+    table_card(false, cx)
+        .p(colors.space(4))
+        .gap(colors.space(3))
+        .child(
+            div()
+                .text_size(px(14.))
+                .font_weight(FontWeight::SEMIBOLD)
+                .child(title.clone()),
+        )
+        .child(div().flex().gap(px(20.)).children(groups))
 }
 
 #[cfg(test)]

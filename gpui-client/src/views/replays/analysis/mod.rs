@@ -553,10 +553,7 @@ impl ReplayInsightsDialog {
             dialog
                 .title(title.clone())
                 .width(px(width))
-                .footer(
-                    vault::button("close-enlarged-chart", "common.close")
-                        .on_click(|_, window, cx| window.close_dialog(cx)),
-                )
+                .margin_top(px(16.))
                 .child(zoomed_view.clone())
         });
     }
@@ -970,9 +967,12 @@ impl Render for ReplayInsightsDialog {
             }
         } else {
             match self.tab {
-                InsightTab::Options => {
-                    self.render_options_pane(details.as_ref().unwrap(), width, cx)
-                }
+                InsightTab::Options => self.render_options_pane(
+                    details.as_ref().unwrap(),
+                    analysis.as_deref(),
+                    width,
+                    cx,
+                ),
                 InsightTab::Chat => {
                     let details = details.clone().unwrap();
                     self.render_chat_pane(&details, analysis.as_ref(), width, cx)
@@ -1064,7 +1064,13 @@ impl Render for ReplayInsightsDialog {
 
 /// The width of the dialog that shows one chart at full size.
 fn enlarged_width(window: &Window) -> f32 {
-    (f32::from(window.viewport_size().width) - 48.).clamp(640., 1560.)
+    (f32::from(window.viewport_size().width) - 32.).max(320.)
+}
+
+/// What the same dialog leaves for the chart: the window less the dialog's
+/// distance to its edges, its padding and its title.
+fn enlarged_height(window: &Window) -> f32 {
+    (f32::from(window.viewport_size().height) - 128.).max(320.)
 }
 
 struct EnlargedChartView {
@@ -1075,7 +1081,9 @@ struct EnlargedChartView {
 
 impl Render for EnlargedChartView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let height = (f32::from(window.viewport_size().height) - 180.).clamp(360., 840.);
+        let height = enlarged_height(window);
+        // The plot less its frame and the players above it.
+        let plot = (height - 110.).max(280.);
         let chart = self.chart.clone();
         let body = self.parent.update(cx, |dialog, cx| {
             #[cfg(test)]
@@ -1097,10 +1105,12 @@ impl Render for EnlargedChartView {
                     let art = dialog.unit_art.clone();
                     dialog
                         .activity_chart
-                        .render(&analysis, 420., (true, false), &art, cx)
+                        .render(&analysis, plot, (true, false), &art, cx)
                 }
                 EnlargedChart::Heatmap => dialog.render_heatmap(&analysis, true, window, cx),
-                EnlargedChart::Stats(kind) => dialog.render_enlarged_course(*kind, &analysis, cx),
+                EnlargedChart::Stats(kind) => {
+                    dialog.render_enlarged_course(*kind, &analysis, plot, cx)
+                }
             }
         });
         div()

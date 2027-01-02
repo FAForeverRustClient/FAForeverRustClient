@@ -606,9 +606,9 @@ pub fn is_observer_team(team: i32) -> bool {
 /// Who a chat line was for. Each has its own column in the Chat tab.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum ChatLane {
+    All,
     /// One team among themselves, by the game's team number.
     Team(i32),
-    All,
     /// Allied lines of players whose team is not known.
     Allies,
     Whisper,
@@ -639,7 +639,7 @@ impl ChatLane {
     }
 }
 
-/// Lines sorted into their lanes, the talk to everyone between two teams.
+/// Lines sorted into their lanes: the talk to everyone, then each team's.
 pub fn chat_lanes(
     messages: &[ReplayChatMessage],
     rows: &[usize],
@@ -652,19 +652,31 @@ pub fn chat_lanes(
             .or_default()
             .push(ix);
     }
-    let mut lanes: Vec<_> = lanes.into_iter().collect();
-    if matches!(
-        lanes.as_slice(),
-        [
-            (ChatLane::Team(_), _),
-            (ChatLane::Team(_), _),
-            (ChatLane::All, _),
-            ..
-        ]
-    ) {
-        lanes.swap(1, 2);
-    }
-    lanes
+    lanes.into_iter().collect()
+}
+
+/// The moment a list of lines is scrolled to: `share` of the way through line
+/// `ix`, on the way to the next line's time.
+pub fn time_at(times: &[u32], ix: usize, share: f32) -> f32 {
+    let Some(&from) = times.get(ix) else {
+        return times.last().map_or(0., |&time| time as f32);
+    };
+    let to = times.get(ix + 1).copied().unwrap_or(from);
+    from as f32 + share.clamp(0., 1.) * to.saturating_sub(from) as f32
+}
+
+/// The other way round: the line a list shows at a moment, and how far
+/// through it.
+pub fn line_at(times: &[u32], moment: f32) -> (usize, f32) {
+    let after = times.partition_point(|&time| time as f32 <= moment);
+    let Some(ix) = after.checked_sub(1) else {
+        return (0, 0.);
+    };
+    let from = times[ix] as f32;
+    let share = times
+        .get(ix + 1)
+        .map_or(0., |&to| (moment - from) / (to as f32 - from).max(1.));
+    (ix, share.clamp(0., 1.))
 }
 
 /// `1:23:45`, the way replay chat stamps a line.
@@ -1967,6 +1979,18 @@ mod tests {
     }
 
     #[test]
+    fn chat_columns_meet_at_the_same_moment() {
+        let (one, other) = ([10, 20, 40], [0, 30, 50]);
+        assert_eq!(time_at(&one, 1, 0.5), 30.);
+        assert_eq!(line_at(&other, 30.), (1, 0.));
+        assert_eq!(line_at(&other, 40.), (1, 0.5));
+        // Before the first line and after the last.
+        assert_eq!(line_at(&one, 5.), (0, 0.));
+        assert_eq!(line_at(&one, 90.), (2, 0.));
+        assert_eq!(time_at(&one, 9, 0.), 40.);
+    }
+
+    #[test]
     fn chat_lanes_keep_teams_apart() {
         let line = |sender: &str, to: &str| ReplayChatMessage {
             sender: sender.into(),
@@ -1985,8 +2009,8 @@ mod tests {
         assert_eq!(
             chat_lanes(&messages, &[0, 1, 2, 3, 4], &teams),
             vec![
-                (ChatLane::Team(2), vec![0]),
                 (ChatLane::All, vec![2]),
+                (ChatLane::Team(2), vec![0]),
                 (ChatLane::Team(3), vec![1]),
                 (ChatLane::Allies, vec![3]),
                 (ChatLane::Whisper, vec![4]),

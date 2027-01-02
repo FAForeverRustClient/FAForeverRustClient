@@ -38,6 +38,12 @@ const PAD_TOP: f32 = 10.;
 const PAD_BOTTOM: f32 = 24.;
 const FALLBACK_WIDTH: f32 = 860.;
 
+/// A player's name and the places for pictures beside it, in the readout.
+const NAME_WIDTH: f32 = 128.;
+const CHIP_WIDTH: f32 = 62.;
+const CHIP_HEIGHT: f32 = 30.;
+const CHIP_GAP: f32 = 4.;
+
 #[derive(Default)]
 pub(super) struct ActivityChartState {
     source_key: Option<(String, u32, usize, usize)>,
@@ -81,8 +87,10 @@ impl ActivityChartState {
         let plot_width = (width - PAD_LEFT - PAD_RIGHT).max(1.0);
         let local_x = f32::from(position.x - bounds.origin.x);
         let ratio = ((local_x - PAD_LEFT) / plot_width).clamp(0.0, 1.0);
-        let max_tick = total_ticks.saturating_sub(1);
-        let next = Some(((ratio * total_ticks as f32).round() as u32).min(max_tick));
+        // Whole minutes: the readout changes once a minute, not with every
+        // pixel the pointer moves.
+        let tick = ((ratio * total_ticks as f32) as u32).min(total_ticks.saturating_sub(1));
+        let next = Some(tick / ACTIVITY_WINDOW_TICKS * ACTIVITY_WINDOW_TICKS);
         if self.hover_tick != next {
             self.hover_tick = next;
             true
@@ -184,13 +192,14 @@ impl ActivityChartState {
                 }
 
                 if let Some(tick) = hover_tick {
-                    let x = x_of(tick);
-                    let mut cursor = PathBuilder::stroke(px(1.0)).dash_array(&[px(3.0), px(3.0)]);
-                    cursor.move_to(at(x, PAD_TOP));
-                    cursor.line_to(at(x, PAD_TOP + plot_h));
-                    if let Ok(path) = cursor.build() {
-                        window.paint_path(path, paint_colors.text.opacity(0.8));
-                    }
+                    let (from, to) = (
+                        x_of(tick),
+                        x_of((tick + ACTIVITY_WINDOW_TICKS).min(total_ticks)),
+                    );
+                    window.paint_quad(fill(
+                        Bounds::new(at(from, PAD_TOP), size(px(to - from), px(plot_h))),
+                        paint_colors.text.opacity(0.1),
+                    ));
                 }
             },
         )
@@ -300,9 +309,10 @@ impl ActivityChartState {
         .into_any_element()
     }
 
-    /// The minute under the cursor: a line per player with the units and
-    /// commands they ordered, the most frequent first. It is as tall as it
-    /// needs to be, and the tab scrolls.
+    /// The minute under the cursor: a card per player with the units and
+    /// commands they ordered most. The cards keep their size and the kinds
+    /// their order, so that nothing moves from one minute to the next but the
+    /// pictures themselves.
     fn render_readout(
         &self,
         analysis: &ReplayAnalysis,
@@ -335,6 +345,21 @@ impl ActivityChartState {
             .filter(|player| !self.hidden.contains(&player.source))
             .cloned()
             .collect();
+        let pairs = mirror_rows(&shown);
+        let lines = match pairs.len() {
+            0..=2 => 4,
+            3..=4 => 3,
+            _ => 2,
+        };
+        // Half the chart's width less a card's padding and the name.
+        let width = self
+            .bounds
+            .get()
+            .map_or(FALLBACK_WIDTH, |bounds| f32::from(bounds.size.width));
+        let room = (width - 8.) / 2. - 16. - NAME_WIDTH - 10.;
+        let per_line = (((room + CHIP_GAP) / (CHIP_WIDTH + CHIP_GAP)) as usize).max(2);
+        let places = per_line * lines;
+        let card_height = 16. + lines as f32 * (CHIP_HEIGHT + CHIP_GAP) - CHIP_GAP;
         let line =
             |ix: usize| {
                 let player = &shown[ix];
@@ -356,16 +381,24 @@ impl ActivityChartState {
                 let mut items: Vec<(Ordered, usize)> = counted.into_iter().collect();
                 items
                     .sort_by(|left, right| right.1.cmp(&left.1).then_with(|| left.0.cmp(&right.0)));
+                let more = if items.len() > places {
+                    items.split_off(places - 1).len()
+                } else {
+                    0
+                };
+                items.sort_by(|left, right| left.0.cmp(&right.0));
                 div()
                     .flex()
                     .items_start()
                     .gap(px(10.))
+                    .h(px(card_height))
+                    .overflow_hidden()
                     .p(px(8.))
                     .rounded(colors.radius("md"))
                     .bg(colors.bg)
                     .child(
                         div()
-                            .w(px(128.))
+                            .w(px(NAME_WIDTH))
                             .flex_none()
                             .pl(px(8.))
                             .border_l_2()
@@ -387,16 +420,27 @@ impl ActivityChartState {
                             .flex_1()
                             .min_w_0()
                             .flex_wrap()
-                            .gap(px(4.))
-                            .children(items.into_iter().enumerate().map(
-                                |(item, (what, count))| {
-                                    let id = (ix * 10_000 + item) * 2 + usize::from(zoomed);
-                                    order_chip(id, &what, count, art, cx)
-                                },
-                            )),
+                            .gap(px(CHIP_GAP))
+                            .children(items.into_iter().enumerate().map(|(item, (what, count))| {
+                                let id = (ix * 10_000 + item) * 2 + usize::from(zoomed);
+                                order_chip(id, &what, count, art, cx)
+                            }))
+                            .when(more > 0, |chips| {
+                                chips.child(
+                                    div()
+                                        .h(px(CHIP_HEIGHT))
+                                        .w(px(CHIP_WIDTH))
+                                        .flex()
+                                        .items_center()
+                                        .justify_center()
+                                        .text_size(px(12.))
+                                        .text_color(colors.muted)
+                                        .child(format!("+{more}")),
+                                )
+                            }),
                     )
             };
-        let rows = mirror_rows(&shown).into_iter().map(|row| {
+        let rows = pairs.into_iter().map(|row| {
             div()
                 .flex()
                 .gap(px(8.))
@@ -447,13 +491,13 @@ fn order_chip(id: usize, what: &Ordered, count: usize, art: &UnitArt, cx: &App) 
         let name = name.clone();
         Rc::new(move || {
             div()
-                .h(px(30.))
+                .h(px(CHIP_HEIGHT))
+                .min_w_0()
                 .px(px(4.))
                 .flex()
                 .items_center()
-                .text_size(px(11.))
-                .whitespace_nowrap()
-                .child(name.clone())
+                .text_size(px(10.))
+                .child(div().min_w_0().truncate().child(name.clone()))
                 .into_any_element()
         })
     };
@@ -474,22 +518,22 @@ fn order_chip(id: usize, what: &Ordered, count: usize, art: &UnitArt, cx: &App) 
         .flex_none()
         .items_center()
         .gap(px(4.))
-        .pr(px(if count > 1 { 6. } else { 0. }))
+        .w(px(CHIP_WIDTH))
+        .h(px(CHIP_HEIGHT))
         .rounded(colors.radius("sm"))
         .overflow_hidden()
         .bg(colors.surface_raised)
         .child(icon_chain(
             &art.game_path,
             address.into_iter().collect(),
-            px(30.),
+            px(CHIP_HEIGHT),
             fallback,
         ))
-        .when(count > 1, |chip| {
-            chip.child(
-                div()
-                    .text_size(px(12.))
-                    .font_weight(FontWeight::MEDIUM)
-                    .child(count.to_string()),
-            )
-        })
+        .child(
+            div()
+                .flex_none()
+                .text_size(px(12.))
+                .font_weight(FontWeight::MEDIUM)
+                .child(count.to_string()),
+        )
 }

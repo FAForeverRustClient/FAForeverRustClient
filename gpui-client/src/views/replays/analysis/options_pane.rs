@@ -1,7 +1,9 @@
 //! Game options tab: the lobby's settings in columns, and beside them what it
 //! recorded about its players and start positions as tables.
 
-use faf_domain::state::replays::ReplayDetails;
+use std::collections::HashMap;
+
+use faf_domain::state::replays::{ReplayAnalysis, ReplayDetails};
 use gpui_kit::component::input::Input;
 use gpui_kit::component::scroll::ScrollableElement;
 use gpui_kit::component::Sizable;
@@ -12,7 +14,7 @@ use crate::i18n::t;
 use crate::theme::tokens;
 use crate::views::leaderboard::format;
 
-use super::layout::{column, empty_state, tab_pane, table_card, table_head, table_row};
+use super::layout::{column, empty_state, group_head, tab_pane, table_card, table_head, table_row};
 use super::model::{
     game_option_label, game_option_value, is_table_option, lobby_players, position_groups,
     team_title,
@@ -24,9 +26,31 @@ const BESIDE_FROM: f32 = 900.;
 const TABLES_WIDTH: f32 = 400.;
 
 impl ReplayInsightsDialog {
+    /// Each player's team by name, in the game's numbers. The analysis knows
+    /// the armies; until it is read, the replay list's line-up has to do.
+    fn player_teams(&self, analysis: Option<&ReplayAnalysis>) -> HashMap<String, i32> {
+        match analysis {
+            Some(analysis) => analysis
+                .armies
+                .iter()
+                .map(|army| (army.name.clone(), army.team))
+                .collect(),
+            None => self
+                .teams
+                .iter()
+                .flat_map(|team| {
+                    team.players
+                        .iter()
+                        .map(|player| (player.name.clone(), team.team))
+                })
+                .collect(),
+        }
+    }
+
     pub(super) fn render_options_pane(
         &self,
         details: &ReplayDetails,
+        analysis: Option<&ReplayAnalysis>,
         width: f32,
         cx: &App,
     ) -> AnyElement {
@@ -80,14 +104,59 @@ impl ReplayInsightsDialog {
         if !players.is_empty() {
             let clans = players.iter().any(|player| !player.clan.is_empty());
             let divisions = players.iter().any(|player| !player.division.is_empty());
-            let missing = || t("common.notAvailable");
-            let or_missing = |text: &str| {
-                if text.is_empty() {
-                    missing()
-                } else {
-                    text.to_owned()
+            let teams = self.player_teams(analysis);
+            let team_of = |name: &str| teams.get(name).copied().unwrap_or(i32::MAX);
+            let has_teams = players
+                .iter()
+                .any(|player| (2..i32::MAX).contains(&team_of(&player.name)));
+            // Stable, so each team keeps the highest rating first.
+            let mut players = players;
+            players.sort_by_key(|player| team_of(&player.name));
+            let mut rows: Vec<AnyElement> = Vec::new();
+            for (ix, player) in players.iter().enumerate() {
+                let team = team_of(&player.name);
+                if has_teams && (ix == 0 || team_of(&players[ix - 1].name) != team) {
+                    rows.push(
+                        group_head(
+                            if team == i32::MAX {
+                                t("replays.insights.noTeam")
+                            } else {
+                                team_title(team)
+                            },
+                            colors,
+                        )
+                        .into_any_element(),
+                    );
                 }
-            };
+                let rating = player.rating.map(format::number).unwrap_or_default();
+                rows.push(
+                    table_row(("replay-opt-player", ix), colors)
+                        .child(
+                            column(0.4)
+                                .truncate()
+                                .font_weight(FontWeight::MEDIUM)
+                                .child(player.name.clone()),
+                        )
+                        .child(column(0.2).child(rating))
+                        .when(clans, |row| {
+                            row.child(
+                                column(0.15)
+                                    .truncate()
+                                    .text_color(colors.muted)
+                                    .child(player.clan.clone()),
+                            )
+                        })
+                        .when(divisions, |row| {
+                            row.child(
+                                column(0.25)
+                                    .truncate()
+                                    .text_color(colors.muted)
+                                    .child(player.division.clone()),
+                            )
+                        })
+                        .into_any_element(),
+                );
+            }
             tables.push(
                 table_card(false, cx)
                     .flex_none()
@@ -107,38 +176,7 @@ impl ReplayInsightsDialog {
                                 )
                             }),
                     )
-                    .children(players.iter().enumerate().map(|(ix, player)| {
-                        table_row(("replay-opt-player", ix), colors)
-                            .child(
-                                column(0.4)
-                                    .truncate()
-                                    .font_weight(FontWeight::MEDIUM)
-                                    .child(player.name.clone()),
-                            )
-                            .child(
-                                column(0.2).child(
-                                    player
-                                        .rating
-                                        .map_or_else(missing, |rating| format::number(rating)),
-                                ),
-                            )
-                            .when(clans, |row| {
-                                row.child(
-                                    column(0.15)
-                                        .truncate()
-                                        .text_color(colors.muted)
-                                        .child(or_missing(&player.clan)),
-                                )
-                            })
-                            .when(divisions, |row| {
-                                row.child(
-                                    column(0.25)
-                                        .truncate()
-                                        .text_color(colors.muted)
-                                        .child(or_missing(&player.division)),
-                                )
-                            })
-                    }))
+                    .children(rows)
                     .into_any_element(),
             );
         }

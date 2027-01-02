@@ -486,13 +486,15 @@ impl ReplayInsightsDialog {
             width - frame_width
         };
         let tallest = if zoomed {
-            f32::from(window.viewport_size().height) - 260.
+            super::enlarged_height(window) - frame_width - 50.
         } else if beside {
             content_height(window) - frame_width - 40.
         } else {
             f32::from(window.viewport_size().height) - 460.
         };
-        let square_size = tallest.clamp(240., 760.).min(widest.max(200.));
+        let square_size = tallest
+            .clamp(240., if zoomed { 2000. } else { 760. })
+            .min(widest.max(200.));
 
         let summary = format!(
             "{}: {} commands from {} to {}",

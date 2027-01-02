@@ -1,5 +1,6 @@
 //! Chat tab: what each team said among themselves and what was said to
-//! everyone, in columns of their own side by side.
+//! everyone, in columns of their own side by side. Scrolling one takes the
+//! others along to the same moment of the game.
 
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -20,8 +21,8 @@ use crate::views::leaderboard::format;
 
 use super::layout::{empty_state, tab_pane, table_card, table_head};
 use super::model::{
-    chat_lanes, chat_senders, format_chat_time, is_transfer_message, player_color_hsla, team_title,
-    ChatIndex, ChatLane, ChatSender,
+    chat_lanes, chat_senders, format_chat_time, is_transfer_message, line_at, player_color_hsla,
+    team_title, time_at, ChatIndex, ChatLane, ChatSender,
 };
 use super::{multi_select_popover, select_dropdown, ReplayInsightsDialog};
 
@@ -45,6 +46,9 @@ pub(super) struct ChatPane {
     filter: Option<(ReplayChatTransfers, String, Vec<String>)>,
     lanes: Vec<Lane>,
     senders: Vec<ChatSender>,
+    /// The lane last under the pointer, and the scroll position the others
+    /// were last brought in line with.
+    leader: Option<(ChatLane, usize, Pixels)>,
 }
 
 #[derive(Clone)]
@@ -52,8 +56,58 @@ struct Lane {
     id: ChatLane,
     /// Positions in `details.chat_messages`.
     rows: Rc<Vec<usize>>,
+    /// When each row was said, in seconds.
+    times: Rc<Vec<u32>>,
     /// Only the rows in view are drawn: a replay can hold 20,000 lines.
     list: ListState,
+}
+
+impl ChatPane {
+    /// The lane under the pointer leads from where it is now. Nothing moves
+    /// until it is scrolled.
+    fn lead(&mut self, id: ChatLane) {
+        if self.leader.is_some_and(|(leader, _, _)| leader == id) {
+            return;
+        }
+        if let Some(lane) = self.lanes.iter().find(|lane| lane.id == id) {
+            let top = lane.list.logical_scroll_top();
+            self.leader = Some((id, top.item_ix, top.offset_in_item));
+        }
+    }
+
+    /// Scroll the other lanes to the moment at the top of the leading one,
+    /// when that one has moved.
+    fn follow_leader(&mut self) {
+        let Some((id, ix, offset)) = self.leader else {
+            return;
+        };
+        let Some(lane) = self.lanes.iter().find(|lane| lane.id == id) else {
+            self.leader = None;
+            return;
+        };
+        let top = lane.list.logical_scroll_top();
+        if (top.item_ix, top.offset_in_item) == (ix, offset) {
+            return;
+        }
+        let height = |lane: &Lane, ix: usize| {
+            lane.list
+                .bounds_for_item(ix)
+                .map_or(0., |bounds| f32::from(bounds.size.height))
+        };
+        let share = match height(lane, top.item_ix) {
+            height if height > 0. => f32::from(top.offset_in_item) / height,
+            _ => 0.,
+        };
+        let moment = time_at(&lane.times, top.item_ix, share);
+        for other in self.lanes.iter().filter(|other| other.id != id) {
+            let (item_ix, share) = line_at(&other.times, moment);
+            other.list.scroll_to(ListOffset {
+                item_ix,
+                offset_in_item: px(share * height(other, item_ix)),
+            });
+        }
+        self.leader = Some((id, top.item_ix, top.offset_in_item));
+    }
 }
 
 impl ReplayInsightsDialog {
@@ -62,8 +116,8 @@ impl ReplayInsightsDialog {
         details: &Arc<ReplayDetails>,
         analysis: Option<&Arc<ReplayAnalysis>>,
     ) -> ChatPane {
-        // The analysis knows the armies. Before it is read, the line-up of
-        // the replay list says who played with whom; its first team is 1.
+        // The analysis knows who was in which team. Until it is read, allied
+        // lines share a lane.
         let (teams, colors) = match analysis {
             Some(analysis) => (
                 analysis
@@ -88,6 +142,7 @@ impl ReplayInsightsDialog {
             filter: None,
             lanes: Vec::new(),
             senders: Vec::new(),
+            leader: None,
         }
     }
 
@@ -132,12 +187,15 @@ impl ReplayInsightsDialog {
                 .into_iter()
                 .map(|(id, rows)| Lane {
                     id,
+                    times: Rc::new(rows.iter().map(|&ix| messages[ix].time_seconds).collect()),
                     list: ListState::new(rows.len(), ListAlignment::Top, px(400.)),
                     rows: Rc::new(rows),
                 })
                 .collect();
+            pane.leader = None;
             pane.filter = Some(filter);
         }
+        pane.follow_leader();
         let lanes = pane.lanes.clone();
         let teams = pane.teams.clone();
         let player_colors = pane.colors.clone();
@@ -249,6 +307,7 @@ impl ReplayInsightsDialog {
             .into_iter()
             .enumerate()
             .map(|(lane_ix, lane)| {
+                let id = lane.id;
                 lane_card(
                     lane_ix,
                     lane,
@@ -257,6 +316,13 @@ impl ReplayInsightsDialog {
                     player_colors.clone(),
                     cx,
                 )
+                .id(("replay-chat-lane-card", lane_ix))
+                .on_hover(cx.listener(move |dialog, hovered: &bool, _, _| {
+                    if let Some(pane) = dialog.chat_pane.as_mut().filter(|_| *hovered) {
+                        pane.lead(id);
+                    }
+                }))
+                .into_any_element()
             })
             .collect();
         tab_pane(
@@ -293,9 +359,9 @@ fn lane_card(
     teams: Rc<HashMap<String, i32>>,
     player_colors: Rc<HashMap<String, Hsla>>,
     cx: &App,
-) -> AnyElement {
+) -> Div {
     let colors = tokens(cx).clone();
-    let Lane { id, rows, list } = lane;
+    let Lane { id, rows, list, .. } = lane;
     let head = table_head(&colors)
         .justify_between()
         .child(
@@ -317,10 +383,9 @@ fn lane_card(
                 before.sender != message.sender
                     || message.time_seconds.saturating_sub(before.time_seconds) > NEW_HEADING_AFTER
             };
-            let bar = player_colors
+            let name_color = player_colors
                 .get(&message.sender)
-                .copied()
-                .unwrap_or(colors.border_strong);
+                .map_or(colors.text, |color| readable(*color, colors.surface));
             // In the talk to everyone it matters whose side the line is from.
             let team = (id == ChatLane::All)
                 .then(|| teams.get(&message.sender).copied())
@@ -336,10 +401,8 @@ fn lane_card(
                     div()
                         .flex()
                         .flex_col()
-                        .pl(px(10.))
-                        .pb(px(3.))
-                        .border_l_2()
-                        .border_color(bar)
+                        .gap(px(4.))
+                        .pb(px(4.))
                         .when(heading, |line| {
                             line.child(
                                 div()
@@ -350,8 +413,9 @@ fn lane_card(
                                         div()
                                             .min_w_0()
                                             .truncate()
-                                            .text_size(px(13.))
-                                            .font_weight(FontWeight::SEMIBOLD)
+                                            .text_size(px(12.))
+                                            .font_weight(FontWeight::BOLD)
+                                            .text_color(name_color)
                                             .child(message.sender.clone()),
                                     )
                                     .children(team.map(|team| {
@@ -375,6 +439,10 @@ fn lane_card(
                         .child(
                             div()
                                 .w_full()
+                                .px(px(10.))
+                                .py(px(5.))
+                                .rounded(colors.radius("md"))
+                                .bg(colors.surface_raised)
                                 .text_size(px(13.))
                                 .when(is_transfer_message(&message.message), |text| {
                                     text.text_color(colors.muted)
@@ -387,9 +455,18 @@ fn lane_card(
         .flex_1()
         .min_h_0(),
     );
-    table_card(true, cx)
-        .min_w_0()
-        .child(head)
-        .child(body)
-        .into_any_element()
+    table_card(true, cx).min_w_0().child(head).child(body)
+}
+
+/// A player's colour, moved away from the background far enough to read a name
+/// in it: the game has dark blues and greens.
+fn readable(color: Hsla, background: Hsla) -> Hsla {
+    Hsla {
+        l: if background.l < 0.5 {
+            color.l.max(0.66)
+        } else {
+            color.l.min(0.38)
+        },
+        ..color
+    }
 }
