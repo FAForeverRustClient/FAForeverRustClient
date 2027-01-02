@@ -1,7 +1,13 @@
 use super::*;
 
-pub(super) fn open(view: &ReplaysView, window: &mut Window, cx: &mut Context<ReplaysView>) {
-    Picker::open(view, window, cx);
+/// Picks a friend to search for, beside the choice of whose replays to show.
+pub(super) fn trigger(cx: &mut Context<ReplaysView>) -> AnyElement {
+    vault::button("replays-friends", "replays.search.friends")
+        .h(vault::FIELD_HEIGHT)
+        .icon(crate::theme::icon("users").size(px(15.)))
+        .tooltip(t("replays.search.friendsHint"))
+        .on_click(cx.listener(|view, _, window, cx| Picker::open(view, window, cx)))
+        .into_any_element()
 }
 
 struct Picker {

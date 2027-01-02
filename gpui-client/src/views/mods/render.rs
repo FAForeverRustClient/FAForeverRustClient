@@ -218,10 +218,10 @@ impl ModsView {
                     this.schedule_search(window, cx);
                 },
             ));
-        // The recommended mods ignore the type. Last in the line, so that
-        // nothing moves when it goes.
+        // The recommended mods ignore the type. Beside the fields, so that
+        // only they move when it goes.
         if show_types {
-            bar = bar.filter(quick(
+            bar = bar.tool(quick(
                 "mods-filter-type",
                 "mods.view.type",
                 self.kind,

@@ -169,7 +169,8 @@ pub(super) fn status_filter_label(status: LocalReplayStatus) -> &'static str {
 enum Whose {
     Everyone,
     Own,
-    Friend,
+    /// A name that was typed or picked: neither choice is marked.
+    Another,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -584,7 +585,7 @@ impl Form {
             || self.has_mode(online)
             || self.short_selected(online, cx)
             || self.only
-            || (online && self.all_time_after)
+            || (online && (self.all_time_after || self.recent_selected(cx)))
             || [Field::Player, Field::Map, Field::Id]
                 .iter()
                 .any(|&field| !self.value(field, cx).is_empty());
@@ -662,7 +663,8 @@ impl Form {
                     })),
             )
             .scopes(scopes)
-            .filter(mode)
+            .tool(mode)
+            .filters(online.then(|| self.recent_filter(cx)))
             .filter(self.short_filter(online, cx))
             .filter(self.only_filter(online, cx))
             .clear(
@@ -717,7 +719,6 @@ impl Form {
                 (1, self.text_field(Field::MapAuthor, cx)),
             ],
             AdvancedTab::Replay if online => vec![
-                (1, self.range_field(Field::ReviewMin, cx)),
                 (1, self.text_field(Field::Title, cx)),
                 (1, self.text_field(Field::Host, cx)),
                 (1, self.tag_choices(core, online, cx)),
@@ -807,8 +808,8 @@ impl Form {
         }
         let mut fields = vec![
             (2, date),
-            (1, self.recent_filter(cx)),
             (1, self.range_field(Field::DurationMin, cx)),
+            (1, self.range_field(Field::ReviewMin, cx)),
             (2, self.rating_field(online, cx)),
         ];
         fields.extend(game_type.map(|field| (1, field)));
@@ -985,7 +986,7 @@ impl Form {
                 true,
             ),
             (
-                AdvancedTab::Replay,
+                AdvancedTab::Match,
                 Field::ReviewMin,
                 Field::ReviewMax,
                 0.,
@@ -1036,20 +1037,21 @@ impl Form {
     }
 
     fn recent_filter(&self, cx: &mut Context<ReplaysView>) -> AnyElement {
-        search_bar::panel_toggle(
+        let recent = self.recent_selected(cx);
+        search_bar::toggle_button(
             "replays-recent-only",
-            t("replays.search.recentOnly"),
-            self.recent_selected(cx),
+            "replays.search.recentOnly",
+            recent,
             cx,
         )
         .tooltip(crate::i18n::label("replays.search.recentOnlyHint"))
-        .on_click(cx.listener(|view, checked: &bool, window, cx| {
+        .on_click(cx.listener(move |view, _, window, cx| {
             let form = &mut view.online_form;
-            form.all_time_after = !*checked;
-            let date = if *checked {
-                crate::datetime::date_field_text(&filters::near_date(365))
-            } else {
+            form.all_time_after = recent;
+            let date = if recent {
                 String::new()
+            } else {
+                crate::datetime::date_field_text(&filters::near_date(365))
             };
             form.set_text(Field::After, date, window, cx);
             view.queue_filter_search(true, cx);
@@ -1377,16 +1379,10 @@ impl Form {
         let set: Vec<(AdvancedTab, &str, Option<String>, Reset)> = vec![
             (
                 Match,
-                if recent {
-                    ""
-                } else {
-                    "replays.search.datePlayed"
-                },
-                if recent {
-                    Some(t("replays.search.recentOnly"))
-                } else {
-                    self.bounds_text(Field::After, Field::Before, cx)
-                },
+                "replays.search.datePlayed",
+                (!recent)
+                    .then(|| self.bounds_text(Field::After, Field::Before, cx))
+                    .flatten(),
                 |form, window, cx| form.clear_fields(&[Field::After, Field::Before], window, cx),
             ),
             (
@@ -1498,7 +1494,7 @@ impl Form {
                 form.status = 0
             }),
             (
-                Replay,
+                Match,
                 Field::ReviewMin.label(),
                 self.bounds_text(Field::ReviewMin, Field::ReviewMax, cx),
                 |form, window, cx| {
@@ -1549,8 +1545,8 @@ impl Form {
         chips
     }
 
-    /// Whose replays: everyone's, the player's own or those of a friend, who
-    /// is then picked from a list.
+    /// Whose replays: everyone's or the player's own. Beside it the way to
+    /// those of a friend, who is picked from a list.
     fn presets(
         &self,
         core: &Entity<Core>,
@@ -1568,24 +1564,33 @@ impl Form {
         if player.is_some() {
             options.push((Whose::Own, t("replays.search.preset.myReplays")));
         }
-        if online {
-            options.push((Whose::Friend, t("replays.search.friends")));
-        }
         let owner = cx.weak_entity();
-        search_bar::switch(
+        let whose = search_bar::switch(
             "replays-presets",
             "designSystem.searchPanel.scope",
             options,
-            if own { Whose::Own } else { Whose::Everyone },
+            if own {
+                Whose::Own
+            } else if self.player(cx).trim().is_empty() {
+                Whose::Everyone
+            } else {
+                Whose::Another
+            },
             move |whose, window, cx| {
                 let _ = owner.update(cx, |view, cx| match whose {
-                    Whose::Friend => super::friend::open(view, window, cx),
                     Whose::Own => view.choose_player(online, player.as_deref(), window, cx),
-                    Whose::Everyone => view.choose_player(online, None, window, cx),
+                    _ => view.choose_player(online, None, window, cx),
                 });
             },
             cx,
-        )
+        );
+        div()
+            .flex()
+            .items_center()
+            .gap(tokens(cx).space(2))
+            .child(whose)
+            .children(online.then(|| super::friend::trigger(cx)))
+            .into_any_element()
     }
 
     fn sort_menu(&self, online: bool, cx: &mut Context<ReplaysView>) -> impl IntoElement {
