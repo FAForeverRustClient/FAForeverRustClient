@@ -9,7 +9,6 @@
 //! - `ReplayAnalysisPanels.tsx`
 //! - `ReplayEventsPanel.tsx`
 //! - `ReplayActivityChart.tsx`
-//! - `ReplayBuildOrderPane.tsx` & `ReplayBuildFlow.tsx`
 //! - `ReplayHeatmap.tsx`
 //! - `ReplayGameStats.tsx`
 //! - `ReplayChartFrame.tsx`
@@ -17,14 +16,18 @@
 mod activity_chart;
 pub(in crate::views) mod build_flow_view;
 pub(in crate::views) mod build_order;
+mod chat_pane;
+mod events_pane;
 mod game_stats;
 mod heatmap;
 pub(super) mod icons;
+mod layout;
 mod model;
+mod options_pane;
+mod players_pane;
 
 use crate::menu::AccessibleMenu;
 use gpui_kit::component::scroll::ScrollableElement;
-use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Arc;
@@ -32,13 +35,12 @@ use std::sync::Arc;
 use crate::checkbox::Checkbox;
 use faf_domain::protocol::vault_query::ModVaultQuery;
 use faf_domain::state::replays::{replay_read_key, ReplayAnalysis, ReplayDetails, ReplayTeam};
-use faf_domain::state::settings::{BrowsingPreferencesPatch, ReplayChatTransfers};
+use faf_domain::state::settings::ReplayChatTransfers;
 use faf_domain::state::{
-    ModsCommand, ModsSection, NavCommand, ReplayArmy, ReplayCommand, SettingsCommand, Tab,
-    UnitHistoryCommand, UnitListStatus,
+    ModsCommand, ModsSection, NavCommand, ReplayCommand, Tab, UnitHistoryCommand, UnitListStatus,
 };
 use gpui_kit::component::button::ButtonVariants;
-use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::menu::PopupMenuItem;
 use gpui_kit::component::popover::Popover;
 use gpui_kit::component::{Sizable, WindowExt};
@@ -48,23 +50,20 @@ use gpui_kit::*;
 use crate::core::{Core, Slice, StateChanged};
 use crate::i18n::{t, t_args, t_count};
 use crate::tab_keys::tab_key_target;
-use crate::theme::{icon, tokens, Tokens};
+use crate::theme::{icon, tokens};
 use crate::views::leaderboard::format;
 use crate::views::maps::vault;
 use crate::views::play::maps::{MapIndex, PreviewCache};
 
 use super::rows::ReplayItem;
 
-use activity_chart::ActivityChartState;
-use build_flow_view::BuildOrderState;
-use game_stats::{find_chart_by_id, GameStatsState};
+use activity_chart::{ActivityChartState, UnitArt};
+use chat_pane::ChatPane;
+use events_pane::EventsPane;
+use game_stats::{BuildKind, GameStatsState};
 use heatmap::HeatmapState;
-use icons::{faction_icon, faction_key, icon_chain};
-use model::{
-    activity_rows, analysed_players, channel_label, chat_senders, format_chat_time,
-    format_game_time, game_option_label, is_observer_team, player_color_hsla, replay_timeline,
-    ChatIndex, ChatSender, ReplayEventKind, ReplayTimelineEvent, EVENT_KINDS,
-};
+use layout::{empty_state, tab_pane};
+use model::{activity_rows, format_game_time, ChatLane, ReplayEventKind};
 
 static READ_OWNER: AtomicU32 = AtomicU32::new(1);
 
@@ -73,7 +72,6 @@ enum InsightTab {
     Options,
     Chat,
     Players,
-    BuildOrder,
     Events,
     Graph,
     Heatmap,
@@ -82,19 +80,42 @@ enum InsightTab {
 }
 
 impl InsightTab {
+    fn icon(self) -> &'static str {
+        match self {
+            Self::Options => "settings",
+            Self::Chat => "chat",
+            Self::Players => "users",
+            Self::Events => "flag",
+            Self::Graph => "activity",
+            Self::Heatmap => "maps",
+            Self::Stats => "leaderboard",
+            Self::Mods => "mods",
+        }
+    }
+
+    /// Tabs with the same number stand together in the navigation: the file
+    /// itself, the players, the charts.
+    fn group(self) -> u8 {
+        match self {
+            Self::Options | Self::Chat | Self::Mods => 0,
+            Self::Players | Self::Events => 1,
+            Self::Graph | Self::Heatmap | Self::Stats => 2,
+        }
+    }
+
     fn needs_analysis(self) -> bool {
         matches!(
             self,
-            Self::BuildOrder | Self::Events | Self::Graph | Self::Heatmap | Self::Stats
+            Self::Events | Self::Graph | Self::Heatmap | Self::Stats
         )
     }
 }
 
 #[derive(Clone, PartialEq, Eq)]
-pub(super) enum EnlargedChart {
+enum EnlargedChart {
     Activity,
     Heatmap,
-    Stats(String),
+    Stats(BuildKind),
 }
 
 /// Open the Replay Analysis ("Insights") dialog stacked over the replay detail
@@ -109,18 +130,19 @@ pub(super) fn open(
     cx: &mut App,
 ) {
     let view = cx.new(|cx| ReplayInsightsDialog::new(core, target, title, teams, window, cx));
-    let radius = tokens(cx).radius("lg");
-    window.open_dialog(cx, move |dialog, window, _| {
-        // `.modal-panel.replay-insights`: `min(1480px, 96vw)` by `92vh`,
-        // centred, 16 px inside, with its own heading under the close button
-        // rather than a title bar and a footer.
+    window.open_dialog(cx, move |dialog, window, cx| {
+        // `min(1480px, 96vw)` by `92vh`, centred. The view draws its own
+        // heading and navigation up to the edges, so there is no padding.
         let viewport = window.viewport_size();
+        let colors = tokens(cx);
         let on_close_view = view.clone();
         dialog
-            .width(px((f32::from(viewport.width) * 0.96).min(1480.)))
+            .width(px(layout::dialog_width(window)))
             .margin_top(px(f32::from(viewport.height) * 0.04))
-            .p(px(16.))
-            .rounded(radius)
+            .p(px(0.))
+            .bg(colors.bg)
+            .border_color(colors.border)
+            .rounded(colors.radius("xl"))
             .on_close(move |_, window, cx| {
                 on_close_view.update(cx, |this, cx| this.on_close(window, cx));
             })
@@ -145,18 +167,16 @@ pub(super) struct ReplayInsightsDialog {
 
     chat_search_input: Entity<InputState>,
     chat_search: String,
-    chat_channel: String,
+    /// The lane shown where they do not all fit side by side.
+    chat_lane: Option<ChatLane>,
     chat_transfers: ReplayChatTransfers,
     chat_from: Vec<String>,
 
     event_players: Vec<i32>,
     event_kinds: Vec<ReplayEventKind>,
-    event_show_teams: bool,
 
-    /// Chat and Events draw only the rows in view: a replay can hold 20,000
-    /// chat lines and thousands of events.
-    chat_list: ListState,
     chat_pane: Option<ChatPane>,
+    /// Only the rows in view are drawn: a replay can hold thousands of events.
     events_list: ListState,
     events_pane: Option<EventsPane>,
 
@@ -169,11 +189,11 @@ pub(super) struct ReplayInsightsDialog {
     cached_analysis_loading: bool,
     cached_analysis_error: Option<String>,
     cached_units: Rc<Vec<faf_domain::protocol::unit_history::UnitSummary>>,
-    cached_game_path: String,
+    /// The units' names by upper-case id, and where their pictures are.
+    unit_art: UnitArt,
     cached_player_count: Option<usize>,
     activity_chart: ActivityChartState,
     enlarged: Option<EnlargedChart>,
-    build_order: BuildOrderState,
     heatmap: HeatmapState,
     game_stats: GameStatsState,
     scroll_handle: ScrollHandle,
@@ -186,30 +206,6 @@ pub(super) struct ReplayInsightsDialog {
     /// The same for Game stats' own tabs.
     pub(super) stats_tab_focus: Vec<FocusHandle>,
     _subscriptions: [Subscription; 3],
-}
-
-/// The Chat tab's rows, kept between frames and worked out again only when
-/// the replay or a filter changes. A hover redraws the dialog; it should not
-/// search 20,000 lines.
-struct ChatPane {
-    details: Arc<ReplayDetails>,
-    index: ChatIndex,
-    /// Channel, transfers choice, search text and senders the rows are for.
-    filter: Option<(String, ReplayChatTransfers, String, Vec<String>)>,
-    /// Positions in `details.chat_messages`.
-    rows: Rc<Vec<usize>>,
-    senders: Vec<ChatSender>,
-}
-
-/// The same for the Events tab.
-struct EventsPane {
-    analysis: Arc<ReplayAnalysis>,
-    timeline: Rc<Vec<ReplayTimelineEvent>>,
-    armies: Rc<HashMap<i32, ReplayArmy>>,
-    /// Players and kinds the rows are for.
-    filter: Option<(Vec<i32>, Vec<ReplayEventKind>)>,
-    /// Positions in `timeline`.
-    rows: Rc<Vec<usize>>,
 }
 
 #[cfg(test)]
@@ -233,12 +229,9 @@ impl ReplayInsightsDialog {
         let read_key = replay_read_key(uid, target.path());
 
         let mut maps = MapIndex::default();
-        let (saved_channel, saved_transfers) = core.read(cx).read(|state| {
+        let saved_transfers = core.read(cx).read(|state| {
             maps.refresh(&state.maps.vault);
-            (
-                state.settings.browsing.replay_chat_channel.clone(),
-                state.settings.browsing.replay_chat_transfers,
-            )
+            state.settings.browsing.replay_chat_transfers
         });
 
         let option_filter_input = vault::input(window, cx, "replays.detail.filterOptions", "");
@@ -304,13 +297,11 @@ impl ReplayInsightsDialog {
             option_filter: String::new(),
             chat_search_input,
             chat_search: String::new(),
-            chat_channel: saved_channel,
+            chat_lane: None,
             chat_transfers: saved_transfers,
             chat_from: Vec::new(),
             event_players: Vec::new(),
             event_kinds: Vec::new(),
-            event_show_teams: false,
-            chat_list: ListState::new(0, ListAlignment::Top, px(400.)),
             chat_pane: None,
             events_list: ListState::new(0, ListAlignment::Top, px(400.)),
             events_pane: None,
@@ -323,18 +314,20 @@ impl ReplayInsightsDialog {
             cached_analysis_loading: false,
             cached_analysis_error: None,
             cached_units: Rc::new(Vec::new()),
-            cached_game_path: String::new(),
+            unit_art: UnitArt {
+                game_path: String::new(),
+                names: Rc::default(),
+            },
             cached_player_count: None,
             activity_chart: ActivityChartState::default(),
             enlarged: None,
-            build_order: BuildOrderState::default(),
             heatmap,
             game_stats: GameStatsState::default(),
             scroll_handle: ScrollHandle::new(),
             #[cfg(test)]
             test_fixture: None,
             tab_focus: (0..10).map(|_| cx.focus_handle()).collect(),
-            stats_tab_focus: (0..4).map(|_| cx.focus_handle()).collect(),
+            stats_tab_focus: (0..2).map(|_| cx.focus_handle()).collect(),
             _subscriptions: [opt_sub, chat_sub, state_sub],
         };
         dialog.sync_snapshot(&StateChanged([Slice::All].into()), cx);
@@ -374,9 +367,20 @@ impl ReplayInsightsDialog {
             }
             if units && self.cached_units.as_ref() != &state.unit_history.units {
                 self.cached_units = Rc::new(state.unit_history.units.clone());
+                self.unit_art.names = Rc::new(
+                    self.cached_units
+                        .iter()
+                        .filter_map(|unit| {
+                            let name = unit.name.clone().or_else(|| unit.description.clone())?;
+                            Some((unit.id.to_ascii_uppercase(), name))
+                        })
+                        .collect(),
+                );
             }
             if settings {
-                self.cached_game_path.clone_from(&state.settings.game_path);
+                self.unit_art
+                    .game_path
+                    .clone_from(&state.settings.game_path);
             }
         });
         if details_changed {
@@ -502,7 +506,8 @@ impl ReplayInsightsDialog {
     fn select_tab(&mut self, tab: InsightTab, cx: &mut Context<Self>) {
         self.tab = tab;
         self.scroll_handle.set_offset(point(px(0.), px(0.)));
-        if tab == InsightTab::BuildOrder {
+        // They name and sort the units of the build orders.
+        if matches!(tab, InsightTab::Graph | InsightTab::Stats) {
             let idle = self
                 .core
                 .read(cx)
@@ -514,7 +519,7 @@ impl ReplayInsightsDialog {
         cx.notify();
     }
 
-    pub(super) fn open_enlarged_chart(
+    fn open_enlarged_chart(
         &mut self,
         chart: EnlargedChart,
         window: &mut Window,
@@ -524,20 +529,7 @@ impl ReplayInsightsDialog {
         let title = match &chart {
             EnlargedChart::Activity => t("replays.insights.graph"),
             EnlargedChart::Heatmap => t("replays.insights.heatmap"),
-            EnlargedChart::Stats(id) => {
-                let stats = self.core.read(cx).read(|state| {
-                    state
-                        .replays
-                        .analysis
-                        .as_ref()
-                        .filter(|a| a.key == self.read_key)
-                        .map(|a| a.stats.clone())
-                        .unwrap_or_default()
-                });
-                find_chart_by_id(id, &stats)
-                    .map(|spec| spec.title)
-                    .unwrap_or_else(|| t("replays.insights.gameStats"))
-            }
+            EnlargedChart::Stats(kind) => kind.title(),
         };
         self.enlarged = Some(chart.clone());
         cx.notify();
@@ -557,40 +549,13 @@ impl ReplayInsightsDialog {
         })
         .detach();
         window.open_dialog(cx, move |dialog, window, _| {
-            let width = (f32::from(window.viewport_size().width) - 48.).clamp(640., 1560.);
+            let width = enlarged_width(window);
             dialog
                 .title(title.clone())
                 .width(px(width))
-                .footer(
-                    vault::button("close-enlarged-chart", "common.close")
-                        .on_click(|_, window, cx| window.close_dialog(cx)),
-                )
+                .margin_top(px(16.))
                 .child(zoomed_view.clone())
         });
-    }
-
-    fn remember_chat_channel(&self, channel: String, cx: &App) {
-        self.send(
-            SettingsCommand::PatchBrowsing {
-                patch: Box::new(BrowsingPreferencesPatch {
-                    replay_chat_channel: Some(channel),
-                    ..Default::default()
-                }),
-            },
-            cx,
-        );
-    }
-
-    fn remember_chat_transfers(&self, transfers: ReplayChatTransfers, cx: &App) {
-        self.send(
-            SettingsCommand::PatchBrowsing {
-                patch: Box::new(BrowsingPreferencesPatch {
-                    replay_chat_transfers: Some(transfers),
-                    ..Default::default()
-                }),
-            },
-            cx,
-        );
     }
 
     fn open_mod_in_vault(&self, mod_name: String, window: &mut Window, cx: &mut Context<Self>) {
@@ -627,1208 +592,259 @@ impl ReplayInsightsDialog {
     }
 
     fn render_loading(&self, label_key: &str, cx: &App) -> Stateful<Div> {
-        let colors = tokens(cx);
-        div()
+        empty_state("hourglass", t(label_key), cx)
             .id("replay-insights-loading")
             .role(Role::Status)
             .aria_label(t(label_key))
-            .flex()
-            .items_center()
-            .gap(colors.space(2))
-            .py(colors.space(4))
-            .text_color(colors.muted)
-            .text_size(px(13.))
-            .child(icon("refresh").size(px(15.)))
-            .child(t(label_key))
-    }
-
-    fn render_options_pane(&self, details: &ReplayDetails, cx: &App) -> AnyElement {
-        let colors = tokens(cx);
-        let query = self.option_filter.trim().to_lowercase();
-        let filtered: Vec<_> = details
-            .game_options
-            .iter()
-            .filter(|option| {
-                query.is_empty()
-                    || option.key.to_lowercase().contains(&query)
-                    || game_option_label(&option.key)
-                        .to_lowercase()
-                        .contains(&query)
-                    || option.value.to_lowercase().contains(&query)
-            })
-            .collect();
-
-        let toolbar = div().flex().justify_end().child(
-            div().w(px(240.)).child(
-                Input::new(&self.option_filter_input)
-                    .small()
-                    .min_h(px(32.))
-                    .bg(colors.bg)
-                    .text_size(crate::text_scale::body())
-                    .aria_label(crate::i18n::label("replays.detail.filterOptions")),
-            ),
-        );
-
-        let header = div()
-            .flex()
-            .items_center()
-            .px(colors.space(2))
-            .py(px(6.))
-            .bg(colors.surface_hover)
-            .border_b_1()
-            .border_color(colors.border)
-            .text_size(px(12.))
-            .font_weight(FontWeight::SEMIBOLD)
-            .text_color(colors.muted)
-            .child(
-                div()
-                    .w(relative(0.36))
-                    .child(crate::i18n::label("replays.detail.optionName")),
-            )
-            .child(
-                div()
-                    .flex_1()
-                    .child(crate::i18n::label("replays.detail.optionValue")),
-            );
-
-        let body = if filtered.is_empty() {
-            div()
-                .p(colors.space(4))
-                .flex()
-                .justify_center()
-                .text_size(px(12.))
-                .text_color(colors.muted)
-                .child(crate::i18n::label("replays.detail.noOptionsMatch"))
-                .into_any_element()
-        } else {
-            div()
-                .id("replay-options-scroll")
-                .min_h_0()
-                .overflow_y_scrollbar()
-                .flex()
-                .flex_col()
-                .children(filtered.into_iter().enumerate().map(|(ix, option)| {
-                    div()
-                        .flex()
-                        .items_start()
-                        .gap(colors.space(2))
-                        .px(colors.space(2))
-                        .py(px(5.))
-                        .border_b_1()
-                        .border_color(colors.border)
-                        .hover(|style| style.bg(colors.surface_hover))
-                        .text_size(px(12.))
-                        .id(("replay-opt-row", ix))
-                        .child(
-                            div()
-                                .w(relative(0.36))
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .child(game_option_label(&option.key)),
-                        )
-                        .child(div().flex_1().min_w_0().child(option.value.clone()))
-                }))
-                .into_any_element()
-        };
-
-        div()
-            .flex()
-            .flex_col()
-            .flex_1()
-            .min_h_0()
-            .gap(colors.space(2))
-            .child(toolbar)
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .min_h_0()
-                    .bg(colors.surface)
-                    .border_1()
-                    .border_color(colors.border)
-                    .rounded(colors.radius("md"))
-                    .overflow_hidden()
-                    .child(header)
-                    .child(body),
-            )
-            .into_any_element()
-    }
-
-    fn render_chat_pane(
-        &mut self,
-        details: &Arc<ReplayDetails>,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let colors = tokens(cx).clone();
-        let messages = &details.chat_messages;
-        if !matches!(&self.chat_pane, Some(pane) if Arc::ptr_eq(&pane.details, details)) {
-            self.chat_pane = Some(ChatPane {
-                details: details.clone(),
-                index: ChatIndex::new(messages),
-                filter: None,
-                rows: Rc::default(),
-                senders: Vec::new(),
-            });
-        }
-        let pane = self.chat_pane.as_mut().expect("set above");
-        let chat_channels = pane.index.channels.clone();
-        let has_transfers = pane.index.has_transfers;
-        let active_channel = if chat_channels.iter().any(|c| c == &self.chat_channel) {
-            self.chat_channel.as_str()
-        } else {
-            ""
-        };
-        let active_transfers = if has_transfers {
-            self.chat_transfers
-        } else {
-            ReplayChatTransfers::Show
-        };
-
-        let filter = (
-            active_channel.to_owned(),
-            active_transfers,
-            self.chat_search.trim().to_lowercase(),
-            self.chat_from.clone(),
-        );
-        if pane.filter.as_ref() != Some(&filter) {
-            let before_from =
-                pane.index
-                    .matching(messages, active_channel, active_transfers, &filter.2);
-            pane.senders = chat_senders(messages, before_from.iter().map(|&ix| &messages[ix]));
-            let rows: Vec<usize> = if filter.3.is_empty() {
-                before_from
-            } else {
-                before_from
-                    .into_iter()
-                    .filter(|&ix| filter.3.iter().any(|name| name == &messages[ix].sender))
-                    .collect()
-            };
-            self.chat_list.reset(rows.len());
-            pane.rows = Rc::new(rows);
-            pane.filter = Some(filter);
-        }
-        let senders = &pane.senders;
-        let rows = pane.rows.clone();
-
-        let mut toolbar = div()
-            .flex()
-            .flex_wrap()
-            .items_center()
-            .justify_end()
-            .gap(colors.space(2));
-
-        if senders.len() > 1 {
-            let options: Vec<(String, String, Option<String>)> = senders
-                .iter()
-                .map(|s| (s.name.clone(), s.name.clone(), Some(s.lines.to_string())))
-                .collect();
-            let weak = cx.weak_entity();
-            toolbar = toolbar.child(multi_select_popover(
-                "replay-chat-from",
-                t("replays.insights.from"),
-                t("replays.insights.everyone"),
-                options,
-                self.chat_from.clone(),
-                move |next, _, cx| {
-                    let _ = weak.update(cx, |dialog, cx| {
-                        dialog.chat_from = next;
-                        cx.notify();
-                    });
-                },
-                cx,
-            ));
-        }
-
-        if chat_channels.len() > 1 {
-            let mut choices = vec![(String::new(), t("replays.insights.everyChannel"))];
-            for ch in &chat_channels {
-                choices.push((ch.clone(), channel_label(ch)));
-            }
-            let weak = cx.weak_entity();
-            toolbar = toolbar.child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(colors.space(1))
-                    .child(
-                        div()
-                            .text_size(px(12.))
-                            .text_color(colors.muted)
-                            .child(crate::i18n::label("replays.insights.channel")),
-                    )
-                    .child(select_dropdown(
-                        "replay-chat-channel",
-                        t("replays.insights.channel"),
-                        active_channel.to_owned(),
-                        choices,
-                        move |next, _, cx| {
-                            let _ = weak.update(cx, |dialog, cx| {
-                                dialog.chat_channel = next.clone();
-                                dialog.remember_chat_channel(next, cx);
-                                cx.notify();
-                            });
-                        },
-                    )),
-            );
-        }
-
-        if has_transfers {
-            let choices = vec![
-                (
-                    ReplayChatTransfers::Show,
-                    t("replays.insights.transfersShow"),
-                ),
-                (
-                    ReplayChatTransfers::Hide,
-                    t("replays.insights.transfersHide"),
-                ),
-                (
-                    ReplayChatTransfers::Only,
-                    t("replays.insights.transfersOnly"),
-                ),
-            ];
-            let weak = cx.weak_entity();
-            toolbar = toolbar.child(
-                div()
-                    .id("replay-chat-transfers-hint")
-                    .tooltip(|window, cx| {
-                        gpui_kit::component::tooltip::Tooltip::new(t(
-                            "replays.insights.transfersHint",
-                        ))
-                        .build(window, cx)
-                    })
-                    .flex()
-                    .items_center()
-                    .gap(colors.space(1))
-                    .child(
-                        div()
-                            .text_size(px(12.))
-                            .text_color(colors.muted)
-                            .child(crate::i18n::label("replays.insights.transfers")),
-                    )
-                    .child(select_dropdown(
-                        "replay-chat-transfers",
-                        t("replays.insights.transfers"),
-                        active_transfers,
-                        choices,
-                        move |next, _, cx| {
-                            let _ = weak.update(cx, |dialog, cx| {
-                                dialog.chat_transfers = next;
-                                dialog.remember_chat_transfers(next, cx);
-                                cx.notify();
-                            });
-                        },
-                    )),
-            );
-        }
-
-        toolbar = toolbar.child(
-            div().w(px(220.)).child(
-                Input::new(&self.chat_search_input)
-                    .small()
-                    .min_h(px(32.))
-                    .bg(colors.bg)
-                    .text_size(crate::text_scale::body())
-                    .aria_label(crate::i18n::label("replays.insights.searchChat")),
-            ),
-        );
-
-        let header = div()
-            .flex()
-            .items_center()
-            .gap(colors.space(2))
-            .px(colors.space(2))
-            .py(px(6.))
-            .bg(colors.surface_hover)
-            .border_b_1()
-            .border_color(colors.border)
-            .text_size(px(12.))
-            .font_weight(FontWeight::SEMIBOLD)
-            .text_color(colors.muted)
-            .child(
-                div()
-                    .w(px(72.))
-                    .child(crate::i18n::label("replays.detail.chatTime")),
-            )
-            .child(
-                div()
-                    .w(px(140.))
-                    .child(crate::i18n::label("replays.detail.chatSender")),
-            )
-            .child(
-                div()
-                    .w(px(72.))
-                    .child(crate::i18n::label("replays.insights.channel")),
-            )
-            .child(
-                div()
-                    .flex_1()
-                    .child(crate::i18n::label("replays.detail.chatMessage")),
-            );
-
-        let has_rows = !rows.is_empty();
-        let body = if !has_rows {
-            div()
-                .p(colors.space(4))
-                .flex()
-                .justify_center()
-                .text_size(px(12.))
-                .text_color(colors.muted)
-                .child(t(if !messages.is_empty() {
-                    "replays.insights.noChatMatch"
-                } else {
-                    "replays.detail.noChat"
-                }))
-                .into_any_element()
-        } else {
-            let details = details.clone();
-            let colors = colors.clone();
-            crate::scrollbars::variable(
-                self.chat_list.clone(),
-                list(self.chat_list.clone(), move |ix, _, _| {
-                    let message = &details.chat_messages[rows[ix]];
-                    div()
-                        .id(("replay-chat-row", ix))
-                        .w_full()
-                        .flex()
-                        .items_start()
-                        .gap(colors.space(2))
-                        .px(colors.space(2))
-                        .py(px(5.))
-                        .border_b_1()
-                        .border_color(colors.border)
-                        .hover(|style| style.bg(colors.surface_hover))
-                        .text_size(px(12.))
-                        .child(
-                            div()
-                                .w(px(72.))
-                                .flex_none()
-                                .text_color(colors.muted)
-                                .font_family(colors.mono_font_family.clone())
-                                .child(format_chat_time(message.time_seconds)),
-                        )
-                        .child(
-                            div()
-                                .w(px(140.))
-                                .flex_none()
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .truncate()
-                                .child(message.sender.clone()),
-                        )
-                        .child(
-                            div()
-                                .w(px(72.))
-                                .flex_none()
-                                .text_color(colors.muted)
-                                .truncate()
-                                .child(channel_label(&message.to)),
-                        )
-                        .child(div().flex_1().min_w_0().child(message.message.clone()))
-                        .into_any_element()
-                })
-                .flex_1()
-                .min_h_0(),
-            )
-            .into_any_element()
-        };
-
-        div()
-            .flex()
-            .flex_col()
-            .flex_1()
-            .min_h_0()
-            .gap(colors.space(2))
-            .child(toolbar)
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    // A virtual list has no height of its own: without the
-                    // rest of the pane it collapses and shows no row (#904).
-                    .when(has_rows, |table| table.flex_1())
-                    .min_h_0()
-                    .bg(colors.surface)
-                    .border_1()
-                    .border_color(colors.border)
-                    .rounded(colors.radius("md"))
-                    .overflow_hidden()
-                    .child(header)
-                    .child(body),
-            )
-            .into_any_element()
-    }
-
-    fn render_players_pane(&self, analysis: &ReplayAnalysis, cx: &App) -> AnyElement {
-        let colors = tokens(cx);
-        let players = analysed_players(analysis);
-        if players.is_empty() {
-            return div()
-                .py(colors.space(4))
-                .text_color(colors.muted)
-                .child(crate::i18n::label("replays.insights.noActivity"))
-                .into_any_element();
-        }
-        let busiest = players.iter().map(|p| p.commands).max().unwrap_or(0);
-
-        let header = div()
-            .flex()
-            .items_center()
-            .gap(colors.space(2))
-            .px(colors.space(2))
-            .py(px(6.))
-            .bg(colors.surface_hover)
-            .border_b_1()
-            .border_color(colors.border)
-            .text_size(px(12.))
-            .font_weight(FontWeight::SEMIBOLD)
-            .text_color(colors.muted)
-            .child(
-                div()
-                    .flex_1()
-                    .min_w(px(160.))
-                    .child(crate::i18n::label("replays.insights.player")),
-            )
-            .child(
-                div()
-                    .w(px(88.))
-                    .child(crate::i18n::label("replays.roster.team")),
-            )
-            .child(
-                div()
-                    .w(px(76.))
-                    .child(crate::i18n::label("replays.detail.avgRating")),
-            )
-            .child(
-                div()
-                    .w(px(84.))
-                    .child(crate::i18n::label("replays.insights.commands")),
-            )
-            .child(
-                div()
-                    .w(px(120.))
-                    .child(crate::i18n::label("replays.insights.perMinute")),
-            )
-            .child(
-                div()
-                    .w(px(84.))
-                    .child(crate::i18n::label("replays.insights.lastAction")),
-            );
-
-        let rows = players.into_iter().enumerate().map(|(ix, player)| {
-            let team_text = if player.team > 1 {
-                (player.team - 1).to_string()
-            } else {
-                t("replays.roster.freeForAll")
-            };
-            let rating_text = player
-                .rating
-                .map_or_else(|| t("common.notAvailable"), |r| r.to_string());
-            let rate_text = player
-                .per_minute
-                .map_or_else(|| t("common.notAvailable"), format::decimal);
-            let bar_share = if busiest > 0 {
-                (player.commands as f32 / busiest as f32).clamp(0.0, 1.0)
-            } else {
-                0.0
-            };
-
-            div()
-                .id(("replay-player-row", ix))
-                .flex()
-                .items_center()
-                .gap(colors.space(2))
-                .px(colors.space(2))
-                .py(px(6.))
-                .border_b_1()
-                .border_color(colors.border)
-                .hover(|style| style.bg(colors.surface_hover))
-                .text_size(px(12.))
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w(px(160.))
-                        .flex()
-                        .items_center()
-                        .gap(px(6.))
-                        .child(
-                            div()
-                                .size(px(10.))
-                                .flex_none()
-                                .rounded(px(2.))
-                                .bg(player_color_hsla(player.color_index))
-                                .border_1()
-                                .border_color(colors.border_strong),
-                        )
-                        .child(
-                            div()
-                                .size(px(14.))
-                                .flex_none()
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .children(faction_icon(player.faction, px(14.), cx)),
-                        )
-                        .child(div().truncate().child(player.name))
-                        .when(!player.country.is_empty(), |node| {
-                            node.child(
-                                div()
-                                    .text_size(px(11.))
-                                    .text_color(colors.muted)
-                                    .child(player.country.to_uppercase()),
-                            )
-                        }),
-                )
-                .child(div().w(px(88.)).truncate().child(team_text))
-                .child(div().w(px(76.)).child(rating_text))
-                .child(div().w(px(84.)).child(player.commands.to_string()))
-                .child(
-                    div()
-                        .w(px(120.))
-                        .flex()
-                        .flex_col()
-                        .gap(px(3.))
-                        .child(div().font_weight(FontWeight::SEMIBOLD).child(rate_text))
-                        .child(
-                            div()
-                                .h(px(3.))
-                                .w(relative(bar_share))
-                                .min_w(px(2.))
-                                .rounded(px(999.))
-                                .bg(colors.accent.opacity(0.55)),
-                        ),
-                )
-                .child(div().w(px(84.)).child(format_game_time(player.last_tick)))
-        });
-
-        div()
-            .flex()
-            .flex_col()
-            .flex_1()
-            .min_h_0()
-            .gap(colors.space(2))
-            .child(
-                div()
-                    .flex()
-                    .items_start()
-                    .gap(px(6.))
-                    .text_size(px(12.))
-                    .text_color(colors.muted)
-                    .child(
-                        div()
-                            .pt(px(2.))
-                            .flex_none()
-                            .child(icon("info").size(px(13.))),
-                    )
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .child(crate::i18n::label("replays.insights.explainer")),
-                    ),
-            )
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .min_h_0()
-                    .bg(colors.surface)
-                    .border_1()
-                    .border_color(colors.border)
-                    .rounded(colors.radius("md"))
-                    .overflow_hidden()
-                    .child(header)
-                    .child(
-                        div()
-                            .id("replay-players-scroll")
-                            .min_h_0()
-                            .overflow_y_scrollbar()
-                            .flex()
-                            .flex_col()
-                            .children(rows),
-                    ),
-            )
-            .into_any_element()
-    }
-
-    fn render_activity_fallback_pane(&self, details: &ReplayDetails, cx: &App) -> AnyElement {
-        let colors = tokens(cx);
-        let rows = activity_rows(&details.command_stats, &self.teams, details.sim_seconds);
-        if rows.is_empty() {
-            return div()
-                .py(colors.space(4))
-                .text_color(colors.muted)
-                .child(crate::i18n::label("replays.insights.noActivity"))
-                .into_any_element();
-        }
-        let busiest = rows.iter().map(|r| r.commands).max().unwrap_or(0);
-
-        let header = div()
-            .flex()
-            .items_center()
-            .gap(colors.space(2))
-            .px(colors.space(2))
-            .py(px(6.))
-            .bg(colors.surface_hover)
-            .border_b_1()
-            .border_color(colors.border)
-            .text_size(px(12.))
-            .font_weight(FontWeight::SEMIBOLD)
-            .text_color(colors.muted)
-            .child(
-                div()
-                    .flex_1()
-                    .child(crate::i18n::label("replays.insights.player")),
-            )
-            .child(
-                div()
-                    .w(px(84.))
-                    .child(crate::i18n::label("replays.detail.avgRating")),
-            )
-            .child(
-                div()
-                    .w(px(90.))
-                    .child(crate::i18n::label("replays.insights.commands")),
-            )
-            .child(
-                div()
-                    .w(px(140.))
-                    .child(crate::i18n::label("replays.insights.perMinute")),
-            );
-
-        let items = rows.into_iter().enumerate().map(|(ix, row)| {
-            let show_faction = row.team.is_some_and(|team| !is_observer_team(team));
-            let rating_text = row
-                .rating
-                .map_or_else(|| t("common.notAvailable"), |r| r.to_string());
-            let rate_text = row
-                .per_minute
-                .map_or_else(|| t("common.notAvailable"), format::decimal);
-            let bar_share = if busiest > 0 {
-                (row.commands as f32 / busiest as f32).clamp(0.0, 1.0)
-            } else {
-                0.0
-            };
-            div()
-                .id(("replay-act-row", ix))
-                .flex()
-                .items_center()
-                .gap(colors.space(2))
-                .px(colors.space(2))
-                .py(px(6.))
-                .border_b_1()
-                .border_color(colors.border)
-                .hover(|style| style.bg(colors.surface_hover))
-                .text_size(px(12.))
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .flex()
-                        .items_center()
-                        .gap(px(6.))
-                        .child(
-                            div()
-                                .size(px(14.))
-                                .flex_none()
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .children(
-                                    show_faction
-                                        .then_some(row.faction)
-                                        .flatten()
-                                        .and_then(|f| faction_icon(f, px(14.), cx)),
-                                ),
-                        )
-                        .child(div().truncate().child(row.player)),
-                )
-                .child(div().w(px(84.)).child(rating_text))
-                .child(div().w(px(90.)).child(row.commands.to_string()))
-                .child(
-                    div()
-                        .w(px(140.))
-                        .flex()
-                        .flex_col()
-                        .gap(px(3.))
-                        .child(div().font_weight(FontWeight::SEMIBOLD).child(rate_text))
-                        .child(
-                            div()
-                                .h(px(3.))
-                                .w(relative(bar_share))
-                                .min_w(px(2.))
-                                .rounded(px(999.))
-                                .bg(colors.accent.opacity(0.55)),
-                        ),
-                )
-        });
-
-        div()
-            .flex()
-            .flex_col()
-            .flex_1()
-            .min_h_0()
-            .gap(colors.space(2))
-            .child(
-                div()
-                    .flex()
-                    .items_start()
-                    .gap(px(6.))
-                    .text_size(px(12.))
-                    .text_color(colors.muted)
-                    .child(
-                        div()
-                            .pt(px(2.))
-                            .flex_none()
-                            .child(icon("info").size(px(13.))),
-                    )
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .child(crate::i18n::label("replays.insights.explainer")),
-                    ),
-            )
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .min_h_0()
-                    .bg(colors.surface)
-                    .border_1()
-                    .border_color(colors.border)
-                    .rounded(colors.radius("md"))
-                    .overflow_hidden()
-                    .child(header)
-                    .child(
-                        div()
-                            .id("replay-activity-fallback-scroll")
-                            .min_h_0()
-                            .overflow_y_scrollbar()
-                            .flex()
-                            .flex_col()
-                            .children(items),
-                    ),
-            )
-            .into_any_element()
-    }
-
-    fn render_events_pane(
-        &mut self,
-        analysis: &Arc<ReplayAnalysis>,
-        game_path: &str,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let colors = tokens(cx).clone();
-        if !matches!(&self.events_pane, Some(pane) if Arc::ptr_eq(&pane.analysis, analysis)) {
-            self.events_pane = Some(EventsPane {
-                analysis: analysis.clone(),
-                timeline: Rc::new(replay_timeline(analysis)),
-                armies: Rc::new(
-                    analysis
-                        .armies
-                        .iter()
-                        .filter(|a| a.source >= 0)
-                        .map(|a| (a.source, a.clone()))
-                        .collect(),
-                ),
-                filter: None,
-                rows: Rc::default(),
-            });
-        }
-        let pane = self.events_pane.as_mut().expect("set above");
-        if pane.timeline.is_empty() {
-            return div()
-                .py(colors.space(4))
-                .text_color(colors.muted)
-                .child(crate::i18n::label("replays.insights.noEvents"))
-                .into_any_element();
-        }
-        let filter = (self.event_players.clone(), self.event_kinds.clone());
-        if pane.filter.as_ref() != Some(&filter) {
-            let (players, kinds) = &filter;
-            let rows: Vec<usize> = pane
-                .timeline
-                .iter()
-                .enumerate()
-                .filter(|(_, event)| {
-                    (players.is_empty() || players.contains(&event.source))
-                        && (kinds.is_empty() || kinds.contains(&event.kind))
-                })
-                .map(|(ix, _)| ix)
-                .collect();
-            self.events_list.reset(rows.len());
-            pane.rows = Rc::new(rows);
-            pane.filter = Some(filter);
-        }
-        let rows = pane.rows.clone();
-        let timeline = pane.timeline.clone();
-        let by_source = pane.armies.clone();
-
-        let player_options: Vec<(String, String, Option<String>)> = analysis
-            .armies
-            .iter()
-            .filter(|a| a.source >= 0)
-            .map(|a| (a.source.to_string(), a.name.clone(), None))
-            .collect();
-        let selected_players: Vec<String> =
-            self.event_players.iter().map(ToString::to_string).collect();
-        let weak_p = cx.weak_entity();
-        let players_filter = multi_select_popover(
-            "replay-events-players",
-            t("replays.events.players"),
-            t("replays.insights.everyone"),
-            player_options,
-            selected_players,
-            move |next, _, cx| {
-                let _ = weak_p.update(cx, |dialog, cx| {
-                    dialog.event_players = next
-                        .into_iter()
-                        .filter_map(|v| v.parse::<i32>().ok())
-                        .collect();
-                    cx.notify();
-                });
-            },
-            cx,
-        );
-
-        let kind_options: Vec<(String, String, Option<String>)> = EVENT_KINDS
-            .into_iter()
-            .map(|k| (k.key().to_owned(), t(k.label_key()), None))
-            .collect();
-        let selected_kinds: Vec<String> = self
-            .event_kinds
-            .iter()
-            .map(|k| k.key().to_owned())
-            .collect();
-        let weak_k = cx.weak_entity();
-        let kinds_filter = multi_select_popover(
-            "replay-events-kinds",
-            t("replays.events.types"),
-            t("common.any"),
-            kind_options,
-            selected_kinds,
-            move |next, _, cx| {
-                let _ = weak_k.update(cx, |dialog, cx| {
-                    dialog.event_kinds = EVENT_KINDS
-                        .into_iter()
-                        .filter(|k| next.iter().any(|key| key == k.key()))
-                        .collect();
-                    cx.notify();
-                });
-            },
-            cx,
-        );
-
-        let teams_toggle = Checkbox::new("replay-events-show-teams")
-            .text_label(cx, t("replays.events.showTeams"))
-            .checked(self.event_show_teams)
-            .on_click(cx.listener(|dialog, checked: &bool, _, cx| {
-                dialog.event_show_teams = *checked;
-                cx.notify();
-            }));
-
-        let toolbar = div()
-            .flex()
-            .flex_wrap()
-            .items_center()
-            .gap(colors.space(3))
-            .child(players_filter)
-            .child(kinds_filter)
-            .child(teams_toggle);
-
-        let header = div()
-            .flex()
-            .items_center()
-            .gap(colors.space(2))
-            .px(colors.space(2))
-            .py(px(6.))
-            .bg(colors.surface_hover)
-            .border_b_1()
-            .border_color(colors.border)
-            .text_size(px(12.))
-            .font_weight(FontWeight::SEMIBOLD)
-            .text_color(colors.muted)
-            .child(
-                div()
-                    .w(px(72.))
-                    .child(crate::i18n::label("replays.detail.chatTime")),
-            )
-            .child(
-                div()
-                    .w(px(180.))
-                    .child(crate::i18n::label("replays.insights.player")),
-            )
-            .child(
-                div()
-                    .flex_1()
-                    .child(crate::i18n::label("replays.insights.event")),
-            );
-
-        let has_rows = !rows.is_empty();
-        let body = if !has_rows {
-            div()
-                .p(colors.space(4))
-                .flex()
-                .justify_center()
-                .text_size(px(12.))
-                .text_color(colors.muted)
-                .child(crate::i18n::label("replays.events.empty"))
-                .into_any_element()
-        } else {
-            let colors = colors.clone();
-            let game_path = game_path.to_owned();
-            let show_teams = self.event_show_teams;
-            crate::scrollbars::variable(
-                self.events_list.clone(),
-                list(self.events_list.clone(), move |ix, _, cx| {
-                    let event = &timeline[rows[ix]];
-                    let army = by_source.get(&event.source);
-                    let faction = army.map_or(0, |a| a.faction);
-                    let mut addresses = Vec::new();
-                    if let (Some(enh), Some(fkey)) = (&event.enhancement, faction_key(faction)) {
-                        addresses.push(format!("enhancement-{fkey}_{enh}"));
-                    }
-                    if let Some(unit) = &event.unit {
-                        addresses.push(format!("unit-{unit}"));
-                    }
-                    let fallback_icon = faction_icon(faction, px(20.), cx);
-                    let picture = if addresses.is_empty() {
-                        div()
-                            .size(px(28.))
-                            .flex_none()
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .children(fallback_icon)
-                            .into_any_element()
-                    } else {
-                        let fallback = Rc::new(move || {
-                            div()
-                                .size(px(28.))
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .children(fallback_icon.clone())
-                                .into_any_element()
-                        });
-                        div()
-                            .size(px(28.))
-                            .flex_none()
-                            .rounded(colors.radius("sm"))
-                            .overflow_hidden()
-                            .child(icon_chain(&game_path, addresses, px(28.), fallback))
-                            .into_any_element()
-                    };
-
-                    let description = if event.kind == ReplayEventKind::LastCommand {
-                        t("replays.events.lastCommand")
-                    } else {
-                        event.text.clone()
-                    };
-
-                    let team_tag = show_teams
-                        .then(|| {
-                            army.map(|a| {
-                                if a.team > 1 {
-                                    t_args(
-                                        "replays.events.team",
-                                        &[("team", &(a.team - 1).to_string())],
-                                    )
-                                } else {
-                                    t("replays.roster.freeForAll")
-                                }
-                            })
-                        })
-                        .flatten();
-
-                    div()
-                        .id(("replay-event-row", ix))
-                        .w_full()
-                        .flex()
-                        .items_center()
-                        .gap(colors.space(2))
-                        .px(colors.space(2))
-                        .py(px(5.))
-                        .border_b_1()
-                        .border_color(colors.border)
-                        .hover(|style| style.bg(colors.surface_hover))
-                        .text_size(px(12.))
-                        .child(
-                            div()
-                                .w(px(72.))
-                                .flex_none()
-                                .text_color(colors.muted)
-                                .font_family(colors.mono_font_family.clone())
-                                .child(format_game_time(event.tick)),
-                        )
-                        .child(
-                            div()
-                                .w(px(180.))
-                                .flex_none()
-                                .flex()
-                                .items_center()
-                                .gap(px(6.))
-                                .min_w_0()
-                                .children(army.map(|a| {
-                                    div()
-                                        .size(px(10.))
-                                        .flex_none()
-                                        .rounded(px(2.))
-                                        .bg(player_color_hsla(a.color))
-                                        .border_1()
-                                        .border_color(colors.border_strong)
-                                }))
-                                .child(
-                                    div()
-                                        .truncate()
-                                        .child(army.map(|a| a.name.clone()).unwrap_or_else(|| {
-                                            t("replays.insights.unknownPlayer")
-                                        })),
-                                )
-                                .children(team_tag.map(|tag| {
-                                    div()
-                                        .text_size(px(11.))
-                                        .text_color(colors.muted)
-                                        .flex_none()
-                                        .child(tag)
-                                })),
-                        )
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .flex()
-                                .items_center()
-                                .gap(colors.space(2))
-                                .child(picture)
-                                .child(
-                                    div()
-                                        .id(("replay-event-description", ix))
-                                        .flex_1()
-                                        .min_w_0()
-                                        .when(event.kind == ReplayEventKind::LastCommand, |node| {
-                                            node.tooltip(|window, cx| {
-                                                gpui_kit::component::tooltip::Tooltip::new(t(
-                                                    "replays.events.lastCommandHint",
-                                                ))
-                                                .build(window, cx)
-                                            })
-                                        })
-                                        .child(description),
-                                ),
-                        )
-                        .into_any_element()
-                })
-                .flex_1()
-                .min_h_0(),
-            )
-            .into_any_element()
-        };
-
-        div()
-            .flex()
-            .flex_col()
-            .flex_1()
-            .min_h_0()
-            .gap(colors.space(2))
-            .child(toolbar)
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    // A virtual list has no height of its own: without the
-                    // rest of the pane it collapses and shows no row.
-                    .when(has_rows, |table| table.flex_1())
-                    .min_h_0()
-                    .bg(colors.surface)
-                    .border_1()
-                    .border_color(colors.border)
-                    .rounded(colors.radius("md"))
-                    .overflow_hidden()
-                    .child(header)
-                    .child(body),
-            )
-            .into_any_element()
     }
 
     fn render_mods_pane(&self, sim_mods: &[String], cx: &mut Context<Self>) -> AnyElement {
         let colors = tokens(cx).clone();
-        div()
-            .flex()
-            .flex_wrap()
-            .gap(colors.space(2))
-            .children(sim_mods.iter().enumerate().map(|(ix, mod_name)| {
+        let mods = div().flex().flex_wrap().gap(colors.space(2)).children(
+            sim_mods.iter().enumerate().map(|(ix, mod_name)| {
                 let name = mod_name.clone();
-                let label = mod_name.clone();
                 let tooltip = t_args("lobby.details.openModInVault", &[("mod", mod_name)]);
-                // `.surface-chip.replay-sim-mod`: a pill on the raised ground.
                 crate::controls::button(("replay-sim-mod", ix))
                     .ghost()
-                    .h(px(28.))
-                    .px(px(7.))
+                    .max_w_full()
+                    .h(px(40.))
+                    .px(px(14.))
                     .border_1()
-                    .border_color(colors.border_strong)
-                    .rounded(colors.radius("pill"))
-                    .bg(colors.surface_raised)
-                    .text_color(colors.muted)
-                    .label(label)
+                    .border_color(colors.border)
+                    .rounded(colors.radius("md"))
+                    .bg(colors.surface)
+                    .icon(icon("mods").size(px(15.)).text_color(colors.muted))
+                    .label(mod_name.clone())
                     .tooltip(tooltip)
                     .on_click(cx.listener(move |dialog, _, window, cx| {
                         dialog.open_mod_in_vault(name.clone(), window, cx);
                     }))
-            }))
-            .into_any_element()
+            }),
+        );
+        tab_pane(None, mods, cx)
+    }
+
+    /// The map, the game's title and its facts, over the navigation.
+    fn render_header(
+        &mut self,
+        analysis: Option<&ReplayAnalysis>,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let height = layout::header_height(window);
+        let colors = tokens(cx).clone();
+        let preview = self
+            .core
+            .read(cx)
+            .read(|state| self.target.preview_data(state, &self.maps));
+        let map_label = preview.label.clone();
+        let art = preview.image(&mut self.art, &self.core, &self.maps, false, cx);
+
+        let length = match analysis {
+            Some(analysis) if analysis.ticks > 0 => Some(format_game_time(analysis.ticks)),
+            _ => self.target.length().map(super::format_duration),
+        };
+        let players = self.target.player_count();
+        let facts = [
+            (!map_label.is_empty() && map_label != self.title).then_some(("maps", map_label)),
+            length.map(|length| ("clock", length)),
+            (players > 0).then(|| {
+                (
+                    "users",
+                    t_count("replays.detail.playerCount", i64::from(players)),
+                )
+            }),
+            self.target.rating().map(|rating| {
+                (
+                    "trophy",
+                    format!("{}: {rating}", t("replays.detail.avgRating")),
+                )
+            }),
+            self.target
+                .timestamp()
+                .map(|started| ("calendar", crate::datetime::short_date_time(started))),
+        ];
+
+        div()
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap(px(14.))
+            .h(px(height))
+            .pl(px(16.))
+            // Clear of the close button in the corner.
+            .pr(px(48.))
+            .border_b_1()
+            .border_color(colors.border)
+            .child(
+                div()
+                    .size(px(height - 24.).min(px(56.)))
+                    .flex_none()
+                    .rounded(colors.radius("md"))
+                    .overflow_hidden()
+                    .bg(colors.surface_raised)
+                    .child(art),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .flex_1()
+                    .min_w_0()
+                    .gap(px(if height < 80. { 2. } else { 6. }))
+                    .child(
+                        div()
+                            .id("replay-insights-title")
+                            .role(Role::Heading)
+                            .text_size(px(18.))
+                            .line_height(px(24.))
+                            .font_weight(FontWeight::BOLD)
+                            .truncate()
+                            .child(self.title.clone()),
+                    )
+                    .child(
+                        // One line: a fact that does not fit wraps out of sight
+                        // whole, so none is cut in the middle.
+                        div()
+                            .flex()
+                            .flex_wrap()
+                            .h(px(18.))
+                            .overflow_hidden()
+                            .gap_x(px(16.))
+                            .text_size(px(12.))
+                            .text_color(colors.muted)
+                            .children(facts.into_iter().flatten().map(|(name, text)| {
+                                div()
+                                    .flex()
+                                    .flex_none()
+                                    .max_w_full()
+                                    .h(px(18.))
+                                    .items_center()
+                                    .gap(px(6.))
+                                    .child(icon(name).size(px(13.)).flex_none())
+                                    .child(div().min_w_0().truncate().child(text))
+                            })),
+                    ),
+            )
+    }
+
+    /// The tabs as a column on the left, in three groups. Narrow windows show
+    /// the icons only, with the names as tooltips.
+    fn render_rail(
+        &self,
+        tabs: Vec<(InsightTab, String, Option<usize>)>,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let colors = tokens(cx).clone();
+        let compact = layout::rail_is_compact(window);
+        let order: Vec<InsightTab> = tabs.iter().map(|(id, _, _)| *id).collect();
+        let mut rail = div()
+            .id("replay-insights-tabs")
+            .role(Role::TabList)
+            .aria_label(crate::i18n::label("replays.insights.tabsAria"))
+            .flex()
+            .flex_col()
+            .flex_none()
+            .w(px(layout::rail_width(window)))
+            .p(px(8.))
+            .gap(px(2.))
+            .overflow_y_scroll()
+            .bg(colors.sidebar)
+            .border_r_1()
+            .border_color(colors.border)
+            .rounded_bl(colors.radius("xl"));
+        for (index, (id, label, count)) in tabs.into_iter().enumerate() {
+            if index > 0 && order[index - 1].group() != id.group() {
+                rail = rail.child(
+                    div()
+                        .flex_none()
+                        .h(px(1.))
+                        .mx(px(8.))
+                        .my(px(6.))
+                        .bg(colors.border),
+                );
+            }
+            let active = self.tab == id;
+            let name = match count {
+                Some(count) => format!("{label} ({count})"),
+                None => label.clone(),
+            };
+            let order = order.clone();
+            let (text, hover) = (colors.text, colors.surface_hover);
+            let tooltip = name.clone();
+            rail = rail.child(
+                div()
+                    .id(("insights-tab", id as usize))
+                    .role(Role::Tab)
+                    .aria_label(name)
+                    .aria_selected(active)
+                    .track_focus(&self.tab_focus[id as usize].clone().tab_stop(active))
+                    .flex()
+                    .flex_none()
+                    .items_center()
+                    .h(px(36.))
+                    .gap(px(10.))
+                    .rounded(colors.radius("md"))
+                    .map(|tab| {
+                        if compact {
+                            tab.justify_center().tooltip(move |window, cx| {
+                                gpui_kit::component::tooltip::Tooltip::new(tooltip.clone())
+                                    .build(window, cx)
+                            })
+                        } else {
+                            tab.px(px(10.))
+                        }
+                    })
+                    .text_size(px(13.))
+                    .text_color(if active { text } else { colors.muted })
+                    .when(active, |tab| {
+                        tab.bg(colors.surface_raised)
+                            .font_weight(FontWeight::SEMIBOLD)
+                    })
+                    .hover(move |style| style.bg(hover).text_color(text))
+                    .focus_visible(move |style| style.bg(hover).text_color(text))
+                    .cursor_pointer()
+                    .on_click(cx.listener(move |dialog, _, _, cx| dialog.select_tab(id, cx)))
+                    .on_key_down(
+                        cx.listener(move |dialog, event: &KeyDownEvent, window, cx| {
+                            let Some(next) = column_key_target(event, index, order.len()) else {
+                                return;
+                            };
+                            let next = order[next];
+                            dialog.tab_focus[next as usize].focus(window, cx);
+                            dialog.select_tab(next, cx);
+                            cx.stop_propagation();
+                        }),
+                    )
+                    .child(icon(id.icon()).size(px(16.)).flex_none())
+                    .when(!compact, |tab| {
+                        tab.child(div().flex_1().min_w_0().truncate().child(label))
+                            .children(count.map(|count| {
+                                div()
+                                    .flex_none()
+                                    .text_size(px(11.))
+                                    .font_weight(FontWeight::NORMAL)
+                                    .text_color(colors.muted)
+                                    .child(format::number(count as i64))
+                            }))
+                    }),
+            );
+        }
+        rail
     }
 }
 
-/// A tab of the web's `.section-tabs`: 42 px, 14 px sides, 13 px at weight
-/// 550, a 2 px underline under the open one. The caller adds the label, the
-/// click and the arrow keys.
-pub(super) fn section_tab(
-    id: impl Into<ElementId>,
-    name: String,
-    active: bool,
-    focus: &FocusHandle,
-    colors: &Tokens,
-) -> Stateful<Div> {
-    let (text, muted, hover) = (colors.text, colors.muted, colors.surface_hover);
-    div()
-        .id(id)
-        .role(Role::Tab)
-        .aria_label(name)
-        .aria_selected(active)
-        .track_focus(&focus.clone().tab_stop(active))
-        .flex()
-        .flex_none()
-        .items_center()
-        .gap(px(8.))
-        .px(px(14.))
-        .h(px(42.))
-        .mb(px(-1.))
-        .text_size(px(13.))
-        .font_weight(FontWeight(550.))
-        .border_b_2()
-        .border_color(if active { text } else { text.opacity(0.) })
-        .text_color(if active { text } else { muted })
-        .hover(move |style| style.text_color(text))
-        .focus_visible(move |style| style.bg(hover).text_color(text))
-        .cursor_pointer()
-}
-
-/// `.section-tab-count`: the count beside a tab's label.
-fn count_chip(count: usize, colors: &Tokens) -> Div {
-    div()
-        .flex()
-        .items_center()
-        .justify_center()
-        .min_w(px(20.))
-        .h(px(18.))
-        .px(px(5.))
-        .rounded(px((f32::from(colors.radius("sm")) - 2.).max(0.)))
-        .bg(colors.surface_raised)
-        .text_size(px(11.))
-        .font_weight(FontWeight(550.))
-        .text_color(colors.muted)
-        .child(count.to_string())
+/// The keys of a tab strip, with Up and Down for a strip that stands upright.
+fn column_key_target(event: &KeyDownEvent, index: usize, count: usize) -> Option<usize> {
+    if count > 0 && !event.keystroke.modifiers.modified() {
+        match event.keystroke.key.as_str() {
+            "up" => return Some((index + count - 1) % count),
+            "down" => return Some((index + 1) % count),
+            _ => {}
+        }
+    }
+    tab_key_target(event, index, count)
 }
 
 impl Render for ReplayInsightsDialog {
@@ -1841,7 +857,7 @@ impl Render for ReplayInsightsDialog {
         let analysis_loading = self.cached_analysis_loading;
         let analysis_error = self.cached_analysis_error.clone();
         let units = self.cached_units.clone();
-        let game_path = self.cached_game_path.clone();
+        let art = self.unit_art.clone();
         #[cfg(test)]
         let (details, analysis, units, player_count) = match &self.test_fixture {
             Some(fixture) => (
@@ -1869,7 +885,6 @@ impl Render for ReplayInsightsDialog {
         let opt_count = details.as_ref().map(|d| d.game_options.len());
         let chat_count = details.as_ref().map(|d| d.chat_messages.len());
         let events_count = analysis.as_ref().map(|a| a.notices.len());
-        let stats_count = analysis.as_ref().map(|a| a.stats.len());
 
         let mut tabs = vec![
             (
@@ -1878,24 +893,6 @@ impl Render for ReplayInsightsDialog {
                 opt_count,
             ),
             (InsightTab::Chat, t("replays.detail.chat"), chat_count),
-            (
-                InsightTab::Players,
-                t("replays.insights.activity"),
-                player_count,
-            ),
-            (InsightTab::BuildOrder, t("replays.buildOrder.tab"), None),
-            (
-                InsightTab::Events,
-                t("replays.insights.events"),
-                events_count,
-            ),
-            (InsightTab::Graph, t("replays.insights.graph"), None),
-            (InsightTab::Heatmap, t("replays.insights.heatmap"), None),
-            (
-                InsightTab::Stats,
-                t("replays.insights.gameStats"),
-                stats_count,
-            ),
         ];
         if !sim_mods.is_empty() {
             tabs.push((
@@ -1904,76 +901,48 @@ impl Render for ReplayInsightsDialog {
                 Some(sim_mods.len()),
             ));
         }
-
-        // The web's `.section-tabs`: 42 px tabs with a 2 px underline on the
-        // open one and the count in a chip beside the label, on a 1 px rule.
-        let tab_ids: Vec<InsightTab> = tabs.iter().map(|(id, _, _)| *id).collect();
-        let tab_bar = div()
-            .id("replay-insights-tabs")
-            .role(Role::TabList)
-            .aria_label(crate::i18n::label("replays.insights.tabsAria"))
-            .flex()
-            .flex_none()
-            .gap(px(4.))
-            .overflow_x_hidden()
-            .border_b_1()
-            .border_color(colors.border)
-            .children(
-                tabs.into_iter()
-                    .enumerate()
-                    .map(|(index, (id, label, count))| {
-                        let active = self.tab == id;
-                        let focus = self.tab_focus[index.min(self.tab_focus.len() - 1)].clone();
-                        let next_focus = self.tab_focus.clone();
-                        let ids = tab_ids.clone();
-                        let name = match count {
-                            Some(n) => format!("{label} ({n})"),
-                            None => label.clone(),
-                        };
-                        section_tab(("insights-tab", id as usize), name, active, &focus, &colors)
-                            .on_click(
-                                cx.listener(move |dialog, _, _, cx| dialog.select_tab(id, cx)),
-                            )
-                            .on_key_down(cx.listener(
-                                move |dialog, event: &KeyDownEvent, window, cx| {
-                                    let Some(next) = tab_key_target(event, index, ids.len()) else {
-                                        return;
-                                    };
-                                    if let Some(handle) = next_focus.get(next) {
-                                        handle.focus(window, cx);
-                                    }
-                                    dialog.select_tab(ids[next], cx);
-                                    cx.stop_propagation();
-                                },
-                            ))
-                            .child(label)
-                            .children(count.map(|n| count_chip(n, &colors)))
-                    }),
-            );
+        tabs.extend([
+            (
+                InsightTab::Players,
+                t("replays.insights.activity"),
+                player_count,
+            ),
+            (
+                InsightTab::Events,
+                t("replays.insights.events"),
+                events_count,
+            ),
+            (InsightTab::Graph, t("replays.insights.graph"), None),
+            (InsightTab::Heatmap, t("replays.insights.heatmap"), None),
+            (InsightTab::Stats, t("replays.insights.gameStats"), None),
+        ]);
+        let header = self.render_header(analysis.as_deref(), window, cx);
+        let rail = self.render_rail(tabs, window, cx);
+        let width = layout::content_width(window);
 
         let desync_notice = analysis.as_ref().and_then(|a| a.desync_tick).map(|tick| {
-            // `.status-notice.is-info`, 12 px clear above and below.
             div()
                 .flex()
                 .flex_none()
                 .items_center()
-                .gap(px(12.))
-                .min_h(px(40.))
-                .my(px(12.))
-                .py(px(8.))
-                .pl(px(12.))
-                .pr(px(8.))
-                .bg(colors.surface)
+                .gap(px(10.))
+                .px(px(14.))
+                .py(px(10.))
+                .bg(colors.warn.opacity(0.1))
                 .border_1()
-                .border_color(colors.border)
-                .rounded(colors.radius("md"))
+                .border_color(colors.warn.opacity(0.35))
+                .rounded(colors.radius("lg"))
                 .text_size(px(13.))
-                .text_color(colors.muted)
-                .child(icon("info").size(px(15.)).flex_none())
-                .child(t_args(
+                .child(
+                    icon("alert")
+                        .size(px(16.))
+                        .flex_none()
+                        .text_color(colors.color("warn-text")),
+                )
+                .child(div().flex_1().min_w_0().child(t_args(
                     "replays.insights.desynced",
                     &[("time", &format_game_time(tick))],
-                ))
+                )))
         });
 
         let waiting_analysis = self.tab.needs_analysis() && analysis.is_none();
@@ -2007,29 +976,35 @@ impl Render for ReplayInsightsDialog {
             }
         } else {
             match self.tab {
-                InsightTab::Options => self.render_options_pane(details.as_ref().unwrap(), cx),
+                InsightTab::Options => self.render_options_pane(
+                    details.as_ref().unwrap(),
+                    analysis.as_deref(),
+                    width,
+                    cx,
+                ),
                 InsightTab::Chat => {
                     let details = details.clone().unwrap();
-                    self.render_chat_pane(&details, cx)
+                    self.render_chat_pane(&details, analysis.as_ref(), width, cx)
                 }
                 InsightTab::Players => match &analysis {
-                    Some(analysis) => self.render_players_pane(analysis, cx),
-                    None => self.render_activity_fallback_pane(details.as_ref().unwrap(), cx),
+                    Some(analysis) => self.render_players_pane(analysis, width, cx),
+                    None => {
+                        self.render_activity_fallback_pane(details.as_ref().unwrap(), width, cx)
+                    }
                 },
-                InsightTab::BuildOrder => {
-                    let analysis = analysis.as_ref().unwrap();
-                    self.render_build_order(analysis, &units, &game_path, window, cx)
-                }
                 InsightTab::Events => {
                     let analysis = analysis.as_ref().unwrap();
-                    self.render_events_pane(analysis, &game_path, cx)
+                    self.render_events_pane(analysis, &art.game_path, width, cx)
                 }
                 InsightTab::Graph => {
                     let analysis = analysis.as_ref().unwrap();
+                    // Under the chart the readout needs the larger part.
+                    let height = (layout::content_height(window) * 0.36).clamp(200., 340.);
                     self.activity_chart.render(
                         analysis,
-                        false,
-                        self.enlarged == Some(EnlargedChart::Activity),
+                        (width - CHART_FRAME, height),
+                        (false, self.enlarged == Some(EnlargedChart::Activity)),
+                        &art,
                         cx,
                     )
                 }
@@ -2039,7 +1014,7 @@ impl Render for ReplayInsightsDialog {
                 }
                 InsightTab::Stats => {
                     let analysis = analysis.as_ref().unwrap();
-                    self.render_game_stats(&analysis.stats, cx)
+                    self.render_game_stats(analysis, &units, width, cx)
                 }
                 InsightTab::Mods => self.render_mods_pane(sim_mods, cx),
             }
@@ -2047,98 +1022,71 @@ impl Render for ReplayInsightsDialog {
 
         let scrollable_tab = matches!(
             self.tab,
-            InsightTab::BuildOrder
-                | InsightTab::Graph
-                | InsightTab::Heatmap
-                | InsightTab::Stats
-                | InsightTab::Mods
+            InsightTab::Graph | InsightTab::Heatmap | InsightTab::Stats | InsightTab::Mods
         );
-        // The panel is `92vh` tall with 16 px inside and a 1 px border; the
-        // tab's contents scroll, never the panel.
-        let dialog_height = (f32::from(window.viewport_size().height) * 0.92 - 34.).max(320.);
 
+        // The tab's contents scroll, never the panel.
         div()
             .id("replay-insights-dialog")
             .aria_label(t_args("replays.insights.aria", &[("name", &self.title)]))
-            .h(px(dialog_height))
+            .h(px(layout::dialog_height(window)))
             .flex()
             .flex_col()
             .min_w_0()
+            .child(header)
             .child(
-                // `.replay-insights-head`: the kicker over the game's title,
-                // clear of the close button in the corner.
-                div()
-                    .flex()
-                    .flex_col()
-                    .flex_none()
-                    .gap(px(2.))
-                    .min_w_0()
-                    .pr(px(28.))
-                    .mb(px(12.))
-                    .child(
-                        div()
-                            .text_size(px(11.))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(colors.muted)
-                            .child(t("replays.insights.kicker").to_uppercase()),
-                    )
-                    .child(
-                        div()
-                            .id("replay-insights-title")
-                            .role(Role::Heading)
-                            .text_size(px(17.))
-                            .font_weight(FontWeight::BOLD)
-                            .line_height(px(24.65))
-                            .truncate()
-                            .child(self.title.clone()),
-                    ),
-            )
-            .child(tab_bar)
-            .child(
-                // `.replay-insights-body`: 12 px under the tabs, 8 px apart.
-                div()
-                    .flex()
-                    .flex_col()
-                    .flex_1()
-                    .min_h_0()
-                    .pt(px(12.))
-                    .gap(px(8.))
-                    .children(desync_notice)
-                    .child(if scrollable_tab {
-                        crate::scrollbars::panel(
+                div().flex().flex_1().min_h_0().child(rail).child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .flex_1()
+                        .min_w_0()
+                        .min_h_0()
+                        .p(px(layout::content_padding(window)))
+                        .gap(colors.space(3))
+                        .children(desync_notice)
+                        .child(if scrollable_tab {
+                            layout::beside_scrollbar(crate::scrollbars::panel(
+                                div()
+                                    .id("replay-insights-scroll")
+                                    .track_scroll(&self.scroll_handle)
+                                    .flex_1()
+                                    .min_h_0()
+                                    .overflow_y_scroll()
+                                    .restrict_scroll_to_axis()
+                                    .pr(crate::scrollbars::GUTTER)
+                                    .child(body_content),
+                                Some(&self.scroll_handle),
+                            ))
+                            .into_any_element()
+                        } else {
                             div()
-                                .id("replay-insights-scroll")
-                                .track_scroll(&self.scroll_handle)
                                 .flex_1()
                                 .min_h_0()
-                                .overflow_y_scroll()
-                                .restrict_scroll_to_axis()
-                                .on_scroll(cx.listener(|this, event: &ScrollEvent, window, cx| {
-                                    if !event.delta.pixel_delta(window.line_height()).y.is_zero()
-                                        && (this.build_order.hovered_node.is_some()
-                                            || this.build_order.hovered_lane.is_some())
-                                    {
-                                        this.build_order.hovered_node = None;
-                                        this.build_order.hovered_lane = None;
-                                        cx.notify();
-                                    }
-                                }))
-                                .pr(colors.space(1))
-                                .child(body_content),
-                            Some(&self.scroll_handle),
-                        )
-                        .into_any_element()
-                    } else {
-                        div()
-                            .flex_1()
-                            .min_h_0()
-                            .flex()
-                            .flex_col()
-                            .child(body_content)
-                            .into_any_element()
-                    }),
+                                .flex()
+                                .flex_col()
+                                .child(body_content)
+                                .into_any_element()
+                        }),
+                ),
             )
     }
+}
+
+/// Padding and border on both sides of a [`chart_frame`].
+const CHART_FRAME: f32 = 34.;
+/// The enlarged dialog's own, and the scrollbar beside the chart.
+const ENLARGED_PADDING: f32 = 52.;
+
+/// The width of the dialog that shows one chart at full size.
+fn enlarged_width(window: &Window) -> f32 {
+    (f32::from(window.viewport_size().width) - 32.).max(320.)
+}
+
+/// What the same dialog leaves for the chart: the window less the dialog's
+/// distance to its edges, its padding and its title.
+fn enlarged_height(window: &Window) -> f32 {
+    (f32::from(window.viewport_size().height) - 128.).max(320.)
 }
 
 struct EnlargedChartView {
@@ -2149,7 +1097,10 @@ struct EnlargedChartView {
 
 impl Render for EnlargedChartView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let height = (f32::from(window.viewport_size().height) - 180.).clamp(360., 840.);
+        let height = enlarged_height(window);
+        // The plot less its frame and the players above it.
+        let plot = (height - 110.).max(280.);
+        let plot_width = enlarged_width(window) - ENLARGED_PADDING - CHART_FRAME;
         let chart = self.chart.clone();
         let body = self.parent.update(cx, |dialog, cx| {
             #[cfg(test)]
@@ -2167,31 +1118,37 @@ impl Render for EnlargedChartView {
                     .into_any_element();
             };
             match &chart {
-                EnlargedChart::Activity => dialog.activity_chart.render(&analysis, true, false, cx),
+                EnlargedChart::Activity => {
+                    let art = dialog.unit_art.clone();
+                    dialog.activity_chart.render(
+                        &analysis,
+                        (plot_width, plot),
+                        (true, false),
+                        &art,
+                        cx,
+                    )
+                }
                 EnlargedChart::Heatmap => dialog.render_heatmap(&analysis, true, window, cx),
-                EnlargedChart::Stats(id) => match find_chart_by_id(id, &analysis.stats) {
-                    Some(spec) => dialog.render_bar_chart(&spec, true, cx),
-                    None => div()
-                        .text_color(tokens(cx).muted)
-                        .child(crate::i18n::label("replays.insights.noGameStats"))
-                        .into_any_element(),
-                },
+                EnlargedChart::Stats(kind) => {
+                    dialog.render_enlarged_course(*kind, &analysis, plot, cx)
+                }
             }
         });
         div()
             .id("replay-chart-zoom-scroll")
             .h(px(height))
             .overflow_y_scrollbar()
-            .pr(tokens(cx).space(1))
+            .pr(crate::scrollbars::GUTTER)
             .child(body)
     }
 }
 
-/// Shared chart frame with caption, optional Enlarge button, plot body, and
-/// optional legend/readout footer (`ReplayChartFrame.tsx`).
+/// Shared chart frame with a heading line (a caption or a legend, where the
+/// chart needs one), optional Enlarge button, plot body, and optional footer
+/// (`ReplayChartFrame.tsx`). `name` is the chart's name for the button.
 pub(super) fn chart_frame(
     id: impl Into<ElementId>,
-    title: String,
+    (name, heading): (String, Option<AnyElement>),
     (zoomed, away): (bool, bool),
     on_enlarge: Option<impl Fn(&ClickEvent, &mut Window, &mut App) + 'static>,
     body: AnyElement,
@@ -2199,21 +1156,13 @@ pub(super) fn chart_frame(
     cx: &App,
 ) -> Div {
     let colors = tokens(cx);
-    let enlarge_label = t_args("replays.insights.enlargeChart", &[("name", &title)]);
+    let enlarge_label = t_args("replays.insights.enlargeChart", &[("name", &name)]);
     let header = div()
         .flex()
         .items_center()
         .justify_between()
         .gap(colors.space(2))
-        .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_size(px(13.))
-                .truncate()
-                .child(title),
-        )
+        .child(div().flex_1().min_w_0().children(heading))
         .children(
             (!zoomed && !away)
                 .then_some(on_enlarge)
@@ -2234,14 +1183,13 @@ pub(super) fn chart_frame(
     div()
         .flex()
         .flex_col()
-        .gap(colors.space(2))
-        .pt(colors.space(2))
-        .px(colors.space(3))
-        .pb(colors.space(3))
+        .min_w_0()
+        .gap(colors.space(3))
+        .p(colors.space(4))
         .bg(colors.surface)
         .border_1()
         .border_color(colors.border)
-        .rounded(colors.radius("md"))
+        .rounded(colors.radius("lg"))
         .child(header)
         .child(if away {
             div()
@@ -3322,29 +2270,18 @@ mod tests {
                         ("01-options", InsightTab::Options, None),
                         ("02-chat", InsightTab::Chat, None),
                         ("03-players", InsightTab::Players, None),
-                        ("04-build-order", InsightTab::BuildOrder, None),
                         ("05-events", InsightTab::Events, None),
                         ("06-activity", InsightTab::Graph, None),
                         ("07-heatmap", InsightTab::Heatmap, None),
                         (
-                            "08-stats-scores",
+                            "08-stats-course",
                             InsightTab::Stats,
-                            Some(game_stats::StatsTab::Scores),
+                            Some(game_stats::StatsTab::Course),
                         ),
                         (
-                            "09-stats-resources",
+                            "09-stats-totals",
                             InsightTab::Stats,
-                            Some(game_stats::StatsTab::Resources),
-                        ),
-                        (
-                            "10-stats-units",
-                            InsightTab::Stats,
-                            Some(game_stats::StatsTab::Units),
-                        ),
-                        (
-                            "11-stats-balance",
-                            InsightTab::Stats,
-                            Some(game_stats::StatsTab::Balance),
+                            Some(game_stats::StatsTab::Totals),
                         ),
                         ("12-mods", InsightTab::Mods, None),
                     ];
@@ -3378,22 +2315,6 @@ mod tests {
                         if let Some(dir) = &capture_dir {
                             let path = std::path::Path::new(dir).join(format!("{slug}.png"));
                             capture_window_png(&window_handle, &path, cx);
-                        }
-                        if *tab == InsightTab::BuildOrder {
-                            let dialog_scroll = dialog.clone();
-                            cx.update(|cx| {
-                                dialog_scroll.update(cx, |dlg, cx| {
-                                    dlg.scroll_handle.set_offset(point(px(0.), px(-480.)));
-                                    cx.notify();
-                                });
-                            });
-                            cx.background_executor()
-                                .timer(Duration::from_millis(180))
-                                .await;
-                            if let Some(dir) = &capture_dir {
-                                let path = std::path::Path::new(dir).join("04b-build-flow.png");
-                                capture_window_png(&window_handle, &path, cx);
-                            }
                         }
                     }
 
@@ -3449,7 +2370,7 @@ mod tests {
                             });
                         crate::theme::Tokens::load("forgeLight").install(cx);
                         dialog_light.update(cx, |dlg, cx| {
-                            dlg.select_tab(InsightTab::BuildOrder, cx);
+                            dlg.select_tab(InsightTab::Chat, cx);
                             cx.notify();
                         });
                     });
@@ -3457,8 +2378,7 @@ mod tests {
                         .timer(Duration::from_millis(220))
                         .await;
                     if let Some(dir) = &capture_dir {
-                        let path =
-                            std::path::Path::new(dir).join("14-light-compact-build-order.png");
+                        let path = std::path::Path::new(dir).join("14-light-compact-chat.png");
                         capture_window_png(&window_handle, &path, cx);
                     }
 
@@ -3480,489 +2400,6 @@ mod tests {
                     cx.background_executor()
                         .timer(Duration::from_millis(800))
                         .await;
-                    cx.update(|cx| cx.quit());
-                })
-                .detach();
-            });
-    }
-
-    /// Regression test for nested horizontal/vertical scrolling in Replay
-    /// Insights -> Build Order: horizontal scroll over either player's chart
-    /// (including returning across edges) must never scroll the outer dialog
-    /// vertically, vertical input must still scroll the dialog, trackpad
-    /// diagonals must lock to the dominant axis, and returning must restore
-    /// the marker under the pointer.
-    #[::core::prelude::v1::test]
-    #[ignore = "opens a real GPUI window"]
-    fn live_build_order_nested_scroll() {
-        std::env::set_var("FAF_FAKE_AUTH", "1");
-
-        gpui_kit::application()
-            .with_assets(gpui_kit::assets::Assets)
-            .run(move |cx| {
-                gpui_kit::init(cx);
-                crate::theme::Tokens::load("forgeDark").install(cx);
-                let (core, runtime) = crate::core::start(cx);
-                let bounds = Bounds::centered(None, size(px(1280.0), px(860.0)), cx);
-                let (window_handle, _host) = gpui_kit::open_window(
-                    WindowOptions {
-                        window_bounds: Some(WindowBounds::Windowed(bounds)),
-                        titlebar: Some(TitlebarOptions {
-                            title: Some("FAForever Client (build order scroll test)".into()),
-                            ..Default::default()
-                        }),
-                        ..Default::default()
-                    },
-                    cx,
-                    |_, cx| cx.new(|_| HostView { core: core.clone() }),
-                )
-                .expect("open build order scroll regression window");
-
-                cx.spawn(async move |cx| {
-                    let _keep_runtime = runtime;
-
-                    async fn wait_for(
-                        cx: &mut AsyncApp,
-                        mut predicate: impl FnMut(&mut App) -> bool,
-                    ) -> bool {
-                        for _ in 0..150 {
-                            if cx.update(&mut predicate) {
-                                return true;
-                            }
-                            cx.background_executor()
-                                .timer(Duration::from_millis(20))
-                                .await;
-                        }
-                        cx.update(&mut predicate)
-                    }
-
-                    assert!(
-                        wait_for(cx, |cx| {
-                            core.read(cx).read(|state| {
-                                state.session.status
-                                    == faf_domain::state::ConnectionStatus::Connected
-                            })
-                        })
-                        .await,
-                        "core startup did not complete in time"
-                    );
-
-                    let (teams, fixture) = rich_fixture();
-                    let target = ReplayItem::Online(Arc::new(faf_domain::state::replays::VaultReplay {
-                        uid: 99002,
-                        title: "Twin Rivers 1v1".into(),
-                        map: "Twin Rivers".into(),
-                        map_thumbnail_url: String::new(),
-                        mod_name: "faf".into(),
-                        start_time: String::new(),
-                        end_time: String::new(),
-                        replay_available: true,
-                        duration_seconds: Some(1200),
-                        game_duration_seconds: Some(1200),
-                        teams: teams.clone(),
-                        average_rating: Some(1818),
-                        quality: Some(92),
-                        reviews_average: None,
-                        reviews_count: None,
-                        game_version: Some(3820),
-                        validity: "VALID".into(),
-                        victory_condition: "DEMORALIZATION".into(),
-                        leaderboard: String::new(),
-                    }));
-
-                    let dialog_slot: std::rc::Rc<
-                        std::cell::RefCell<Option<Entity<ReplayInsightsDialog>>>,
-                    > = std::rc::Rc::new(std::cell::RefCell::new(None));
-                    let slot_write = dialog_slot.clone();
-                    let core_for_rich = core.clone();
-                    cx.update(|cx| {
-                        let _ = window_handle.update(cx, |_, window, cx| {
-                            let dialog = cx.new(|cx| {
-                                let mut dlg = ReplayInsightsDialog::new(
-                                    core_for_rich,
-                                    target,
-                                    "Twin Rivers 1v1".into(),
-                                    teams,
-                                    window,
-                                    cx,
-                                );
-                                dlg.test_fixture = Some(fixture);
-                                dlg.select_tab(InsightTab::BuildOrder, cx);
-                                dlg
-                            });
-                            *slot_write.borrow_mut() = Some(dialog.clone());
-                            let on_close_dialog = dialog.clone();
-                            window.open_dialog(cx, move |modal, window, _cx| {
-                                let close_handle = on_close_dialog.clone();
-                                modal
-                                    .title("Twin Rivers 1v1")
-                                    .width(px((f32::from(window.viewport_size().width) - 64.)
-                                        .clamp(520., 1120.)))
-                                    .overlay_closable(true)
-                                    .on_close(move |_, window, cx| {
-                                        close_handle.update(cx, |dlg, cx| dlg.on_close(window, cx));
-                                    })
-                                    .child(dialog.clone())
-                            });
-                        });
-                    });
-
-                    let dialog = dialog_slot.borrow().clone().expect("dialog mounted");
-                    cx.background_executor()
-                        .timer(Duration::from_millis(180))
-                        .await;
-
-                    // Scroll down so the first Build Order chart is in view.
-                    cx.update(|cx| {
-                        dialog.update(cx, |dlg, cx| {
-                            dlg.scroll_handle.set_offset(point(px(0.), px(-480.)));
-                            cx.notify();
-                        });
-                    });
-                    cx.background_executor()
-                        .timer(Duration::from_millis(180))
-                        .await;
-
-                    let send_move = |pos: Point<Pixels>, cx: &mut AsyncApp| {
-                        cx.update(|cx| {
-                            let _ = window_handle.update(cx, |_, window, cx| {
-                                window.dispatch_event(
-                                    PlatformInput::MouseMove(MouseMoveEvent {
-                                        position: pos,
-                                        pressed_button: None,
-                                        modifiers: Modifiers::default(),
-                                    }),
-                                    cx,
-                                );
-                            });
-                        });
-                    };
-                    let send_scroll = |pos: Point<Pixels>,
-                                       delta: ScrollDelta,
-                                       touch_phase: TouchPhase,
-                                       cx: &mut AsyncApp| {
-                        cx.update(|cx| {
-                            let _ = window_handle.update(cx, |_, window, cx| {
-                                window.dispatch_event(
-                                    PlatformInput::Scroll(ScrollEvent {
-                                        position: pos,
-                                        delta,
-                                        modifiers: Modifiers::default(),
-                                        touch_phase,
-                                        source: ScrollSource::Pointer,
-                                    }),
-                                    cx,
-                                );
-                            });
-                        });
-                    };
-
-                    // Compute a marker point relative to chart 0's bounds.
-                    let (chart0_bounds, outer_y_before) = cx.update(|cx| {
-                        let dlg = dialog.read(cx);
-                        (
-                            dlg.build_order.flow_scrolls[0].bounds(),
-                            dlg.scroll_handle.offset().y,
-                        )
-                    });
-                    assert!(
-                        f32::from(chart0_bounds.size.width) > 200.,
-                        "chart 0 was not laid out: {chart0_bounds:?}"
-                    );
-
-                    // Probe row 0 near the left of the plot area to find an interactive marker.
-                    let row0_y = chart0_bounds.origin.y + px(24.0 + 28.0);
-                    let mut marker_pos = None;
-                    let mut initial_marker = None;
-                    for step in 0..40 {
-                        let candidate =
-                            point(chart0_bounds.origin.x + px(136.0 + step as f32 * 18.0), row0_y);
-                        if candidate.x >= chart0_bounds.right() - px(12.) {
-                            break;
-                        }
-                        send_move(candidate, cx);
-                        cx.background_executor()
-                            .timer(Duration::from_millis(30))
-                            .await;
-                        if let Some(found) = cx.update(|cx| dialog.read(cx).build_order.hovered_node)
-                        {
-                            marker_pos = Some(candidate);
-                            initial_marker = Some(found);
-                            break;
-                        }
-                    }
-                    let marker_pos = marker_pos.expect("expected a build marker in row 0");
-                    let initial_marker = initial_marker.expect("marker hovered");
-
-                    // 1. Horizontal scroll right (-710) and overscroll at right edge.
-                    send_scroll(
-                        marker_pos,
-                        ScrollDelta::Pixels(point(px(-710.), px(0.))),
-                        TouchPhase::Moved,
-                        cx,
-                    );
-                    cx.background_executor()
-                        .timer(Duration::from_millis(120))
-                        .await;
-                    let (chart0_x_right, chart1_x, outer_y_right, hovered_after_right) =
-                        cx.update(|cx| {
-                            let dlg = dialog.read(cx);
-                            (
-                                dlg.build_order.flow_scrolls[0].offset().x,
-                                dlg.build_order.flow_scrolls[1].offset().x,
-                                dlg.scroll_handle.offset().y,
-                                dlg.build_order.hovered_node,
-                            )
-                        });
-                    assert!(
-                        chart0_x_right < px(-100.),
-                        "chart 0 did not scroll horizontally: {chart0_x_right:?}"
-                    );
-                    assert_eq!(
-                        outer_y_right, outer_y_before,
-                        "horizontal scroll right moved outer dialog vertically"
-                    );
-                    assert_eq!(chart1_x, px(0.), "scrolling chart 0 moved chart 1");
-                    assert_ne!(
-                        hovered_after_right,
-                        Some(initial_marker),
-                        "tooltip/hover did not clear after scrolling marker away"
-                    );
-
-                    // Overscroll further past the right edge.
-                    send_scroll(
-                        marker_pos,
-                        ScrollDelta::Pixels(point(px(-710.), px(0.))),
-                        TouchPhase::Moved,
-                        cx,
-                    );
-                    cx.background_executor()
-                        .timer(Duration::from_millis(80))
-                        .await;
-                    assert_eq!(
-                        cx.update(|cx| dialog.read(cx).scroll_handle.offset().y),
-                        outer_y_before,
-                        "horizontal overscroll at right edge moved outer dialog"
-                    );
-
-                    // 2. Return left (+710 twice to reach and push against left edge).
-                    for _ in 0..2 {
-                        send_scroll(
-                            marker_pos,
-                            ScrollDelta::Pixels(point(px(710.), px(0.))),
-                            TouchPhase::Moved,
-                            cx,
-                        );
-                        cx.background_executor()
-                            .timer(Duration::from_millis(100))
-                            .await;
-                    }
-                    let (chart0_x_returned, outer_y_returned) = cx.update(|cx| {
-                        let dlg = dialog.read(cx);
-                        (
-                            dlg.build_order.flow_scrolls[0].offset().x,
-                            dlg.scroll_handle.offset().y,
-                        )
-                    });
-                    assert_eq!(
-                        chart0_x_returned,
-                        px(0.),
-                        "chart 0 did not return to left edge"
-                    );
-                    assert_eq!(
-                        outer_y_returned, outer_y_before,
-                        "returning horizontally moved outer dialog vertically"
-                    );
-
-                    // Hovering at the exact same relative position must hit the same marker again.
-                    send_move(point(marker_pos.x + px(1.), marker_pos.y), cx);
-                    send_move(marker_pos, cx);
-                    cx.background_executor()
-                        .timer(Duration::from_millis(80))
-                        .await;
-                    assert_eq!(
-                        cx.update(|cx| dialog.read(cx).build_order.hovered_node),
-                        Some(initial_marker),
-                        "marker under pointer changed after horizontal round-trip"
-                    );
-
-                    // Dismiss hover by moving to empty header space.
-                    send_move(point(chart0_bounds.origin.x + px(8.), chart0_bounds.origin.y + px(8.)), cx);
-                    cx.background_executor()
-                        .timer(Duration::from_millis(60))
-                        .await;
-                    assert_eq!(
-                        cx.update(|cx| dialog.read(cx).build_order.hovered_node),
-                        None,
-                        "hover did not dismiss on pointer leave"
-                    );
-
-                    // 3. Trackpad horizontal-dominant diagonal stays in chart 0.
-                    send_scroll(
-                        marker_pos,
-                        ScrollDelta::Pixels(point(px(-90.), px(-12.))),
-                        TouchPhase::Started,
-                        cx,
-                    );
-                    send_scroll(
-                        marker_pos,
-                        ScrollDelta::Pixels(point(px(-90.), px(-12.))),
-                        TouchPhase::Moved,
-                        cx,
-                    );
-                    send_scroll(
-                        marker_pos,
-                        ScrollDelta::Pixels(point(px(0.), px(0.))),
-                        TouchPhase::Ended,
-                        cx,
-                    );
-                    cx.background_executor()
-                        .timer(Duration::from_millis(80))
-                        .await;
-                    let (diag_h_x, diag_h_y) = cx.update(|cx| {
-                        let dlg = dialog.read(cx);
-                        (
-                            dlg.build_order.flow_scrolls[0].offset().x,
-                            dlg.scroll_handle.offset().y,
-                        )
-                    });
-                    assert!(
-                        diag_h_x < px(-50.),
-                        "horizontal trackpad diagonal did not scroll chart 0: {diag_h_x:?}"
-                    );
-                    assert_eq!(
-                        diag_h_y, outer_y_before,
-                        "horizontal trackpad diagonal scrolled outer dialog"
-                    );
-
-                    // 4. Trackpad vertical-dominant diagonal scrolls outer dialog only.
-                    send_scroll(
-                        marker_pos,
-                        ScrollDelta::Pixels(point(px(-10.), px(90.))),
-                        TouchPhase::Started,
-                        cx,
-                    );
-                    send_scroll(
-                        marker_pos,
-                        ScrollDelta::Pixels(point(px(-10.), px(90.))),
-                        TouchPhase::Moved,
-                        cx,
-                    );
-                    send_scroll(
-                        marker_pos,
-                        ScrollDelta::Pixels(point(px(0.), px(0.))),
-                        TouchPhase::Ended,
-                        cx,
-                    );
-                    cx.background_executor()
-                        .timer(Duration::from_millis(80))
-                        .await;
-                    let (diag_v_x, diag_v_y) = cx.update(|cx| {
-                        let dlg = dialog.read(cx);
-                        (
-                            dlg.build_order.flow_scrolls[0].offset().x,
-                            dlg.scroll_handle.offset().y,
-                        )
-                    });
-                    assert_eq!(
-                        diag_v_x, diag_h_x,
-                        "vertical trackpad diagonal moved chart 0 horizontally"
-                    );
-                    assert!(
-                        diag_v_y > outer_y_before,
-                        "vertical trackpad diagonal did not scroll outer dialog: {diag_v_y:?} vs {outer_y_before:?}"
-                    );
-
-                    // 5. Normal vertical wheel over chart 0 scrolls outer dialog only.
-                    let before_wheel_y = diag_v_y;
-                    let before_wheel_x = diag_v_x;
-                    let chart0_center = cx.update(|cx| {
-                        let b = dialog.read(cx).build_order.flow_scrolls[0].bounds();
-                        point(b.center().x, b.center().y)
-                    });
-                    send_scroll(
-                        chart0_center,
-                        ScrollDelta::Lines(point(0., -3.)),
-                        TouchPhase::Moved,
-                        cx,
-                    );
-                    cx.background_executor()
-                        .timer(Duration::from_millis(80))
-                        .await;
-                    let (after_wheel_x, after_wheel_y) = cx.update(|cx| {
-                        let dlg = dialog.read(cx);
-                        (
-                            dlg.build_order.flow_scrolls[0].offset().x,
-                            dlg.scroll_handle.offset().y,
-                        )
-                    });
-                    assert_eq!(
-                        after_wheel_x, before_wheel_x,
-                        "vertical wheel moved chart 0 horizontally"
-                    );
-                    assert!(
-                        after_wheel_y < before_wheel_y,
-                        "vertical wheel did not scroll outer dialog down"
-                    );
-
-                    // 6. Second player chart horizontal scroll does not move outer dialog.
-                    cx.update(|cx| {
-                        dialog.update(cx, |dlg, cx| {
-                            dlg.scroll_handle.set_offset(point(px(0.), px(-900.)));
-                            cx.notify();
-                        });
-                    });
-                    cx.background_executor()
-                        .timer(Duration::from_millis(120))
-                        .await;
-                    let (chart1_center, outer_y_p2) = cx.update(|cx| {
-                        let dlg = dialog.read(cx);
-                        let b = dlg.build_order.flow_scrolls[1].bounds();
-                        (point(b.center().x, b.center().y), dlg.scroll_handle.offset().y)
-                    });
-                    send_scroll(
-                        chart1_center,
-                        ScrollDelta::Pixels(point(px(-710.), px(0.))),
-                        TouchPhase::Moved,
-                        cx,
-                    );
-                    cx.background_executor()
-                        .timer(Duration::from_millis(80))
-                        .await;
-                    send_scroll(
-                        chart1_center,
-                        ScrollDelta::Pixels(point(px(710.), px(0.))),
-                        TouchPhase::Moved,
-                        cx,
-                    );
-                    cx.background_executor()
-                        .timer(Duration::from_millis(80))
-                        .await;
-                    assert_eq!(
-                        cx.update(|cx| dialog.read(cx).scroll_handle.offset().y),
-                        outer_y_p2,
-                        "second player horizontal scroll moved outer dialog"
-                    );
-
-                    // 7. Zoom change clamps offset cleanly.
-                    cx.update(|cx| {
-                        dialog.update(cx, |dlg, cx| {
-                            dlg.build_order.window_choice = build_flow_view::WindowChoice::All;
-                            cx.notify();
-                        });
-                    });
-                    cx.background_executor()
-                        .timer(Duration::from_millis(100))
-                        .await;
-                    let (after_zoom_x, max_zoom_x) = cx.update(|cx| {
-                        let s = &dialog.read(cx).build_order.flow_scrolls[0];
-                        (s.offset().x, s.max_offset().x)
-                    });
-                    assert!(
-                        after_zoom_x > diag_h_x && after_zoom_x >= -max_zoom_x - px(1.),
-                        "switching zoom to All did not clamp chart 0 offset: {after_zoom_x:?} (max {max_zoom_x:?}, was {diag_h_x:?})"
-                    );
-
                     cx.update(|cx| cx.quit());
                 })
                 .detach();

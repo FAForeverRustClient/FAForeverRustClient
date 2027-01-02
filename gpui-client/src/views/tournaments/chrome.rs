@@ -109,10 +109,14 @@ impl TournamentsView {
         } else {
             None
         };
-        let mut items = pending
-            .items
-            .iter()
-            .filter(|item| Some(item.tournament_id.as_str()) != open_id);
+        // The catalogue's own cards say what waits in them. This is for where
+        // they are out of sight: another page, or an event in a narrow window.
+        let catalogue = self.page == SitePage::Events
+            && (self.stacked != Some(true) || self.list_visible || self.selected.is_none());
+        let mut items = pending.items.iter().filter(|item| {
+            let id = item.tournament_id.as_str();
+            Some(id) != open_id && !(catalogue && self.events.shows(id))
+        });
         let first = items.next();
         let mut notices = Vec::new();
         if let Some(first) = first {
@@ -211,7 +215,7 @@ pub(super) fn error_notice(id: &'static str, label: String) -> crate::notice::St
     crate::notice::StatusNotice::new(id, crate::notice::Tone::Error, label)
 }
 
-fn pending_text(item: &PendingItem) -> String {
+pub(super) fn pending_text(item: &PendingItem) -> String {
     let count = i64::from(item.count.unwrap_or(1));
     match item.kind.as_str() {
         "invite" => t("tournaments.pending.invite"),

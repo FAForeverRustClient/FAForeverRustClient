@@ -4,6 +4,7 @@ mod chrome;
 mod event_frame;
 mod event_list;
 mod manage;
+mod membership;
 mod presentation;
 // The tournament sections share these components and display settings.
 pub(crate) mod shared;
@@ -34,10 +35,19 @@ use self::shared::display::{HotkeyAction, TourneyDisplay};
 use self::site::{SitePage, SiteView};
 
 const PENDING_INTERVAL: Duration = Duration::from_secs(30);
-// The web client's five seconds for a captains' draft on screen
-// (`useTourneyDraftRefresh.ts`), less the jitter of the five-second ticker
-// that drives it. A refresh still running holds the next one back.
-const SIDE_BY_SIDE_WIDTH: Pixels = px(900.);
+/// The least an open event needs beside the catalogue. With less, its tabs
+/// wrap onto three lines and a bracket shows one round: the two take turns.
+const DETAIL_MIN_WIDTH: Pixels = px(560.);
+
+/// The width of the tab's content, the catalogue's share of it, and whether
+/// the event opens in its place instead of beside it.
+fn panes(window: &Window, cx: &App) -> (Pixels, Pixels, bool) {
+    let rail_width = crate::shell::rail_width(window, cx);
+    let workspace = window.viewport_size().width - px(rail_width + 56.);
+    let catalogue = (workspace * 0.3).clamp(px(320.), px(400.));
+    let stacked = workspace < catalogue + tokens(cx).space(4) + DETAIL_MIN_WIDTH;
+    (workspace, catalogue, stacked)
+}
 
 pub struct TournamentsView {
     core: Entity<Core>,
@@ -56,6 +66,10 @@ pub struct TournamentsView {
     live_in_flight: bool,
     stacked: Option<bool>,
     list_visible: bool,
+    /// The event opened unasked, until the reader picks one themselves.
+    suggested: Option<String>,
+    /// The open event is the reader's own choice, or already on screen.
+    settled: bool,
     page_focus: [FocusHandle; 5],
     _ticker: Task<()>,
     _subscription: Subscription,
@@ -129,8 +143,10 @@ impl TournamentsView {
             last_pending: None,
             last_live: None,
             live_in_flight: false,
-            stacked: None,
+            stacked: Some(panes(window, cx).2),
             list_visible: true,
+            suggested: None,
+            settled: false,
             page_focus: std::array::from_fn(|_| cx.focus_handle()),
             _ticker: ticker,
             _subscription: subscription,
@@ -155,6 +171,8 @@ impl TournamentsView {
                 self.site = SiteView::new(self.core.clone());
                 self.page = SitePage::Events;
                 self.list_visible = true;
+                self.suggested = None;
+                self.settled = false;
                 self.last_pending = None;
                 self.last_live = None;
             }
@@ -174,8 +192,10 @@ impl TournamentsView {
 
     fn refresh(&mut self, cx: &App) {
         let core = self.core.read(cx);
-        self.selected = self.events.refresh(core);
+        self.selected = self.events.refresh(core, cx);
         self.frame.sync(self.selected.as_deref());
+        self.suggest(cx);
+        let core = self.core.read(cx);
         if let Some(id) = core.read(|state| {
             state
                 .tourney
@@ -184,6 +204,53 @@ impl TournamentsView {
                 .map(|event| event.id.clone())
         }) {
             self.display.auto_streamer(&id, cx);
+        }
+    }
+
+    /// Beside the catalogue, the core opens whichever event the service lists
+    /// first. Open the one that matters most to this player instead: what waits
+    /// on them can still change that, but nothing does once its page is on
+    /// screen or they have picked an event themselves.
+    fn suggest(&mut self, cx: &App) {
+        if self.settled
+            || self.stacked != Some(false)
+            || self.page != SitePage::Events
+            || !self.showing(cx)
+        {
+            return;
+        }
+        let (ready, unasked, on_screen) = self.core.read(cx).read(|state| {
+            let tourney = &state.tourney;
+            let selected = tourney.selected_id.as_deref();
+            let unasked = match &self.suggested {
+                Some(suggested) => selected == Some(suggested),
+                None => {
+                    selected.is_none()
+                        || selected == tourney.events.first().map(|event| event.id.as_str())
+                }
+            };
+            (
+                matches!(tourney.status, TourneyLoadStatus::Ready),
+                unasked,
+                tourney.open_event().is_some(),
+            )
+        });
+        if !ready {
+            return;
+        }
+        if !unasked || (self.suggested.is_some() && on_screen) {
+            self.settled = true;
+            return;
+        }
+        let Some(tournament_id) = self.events.suggestion(self.now) else {
+            return;
+        };
+        if self.suggested.as_deref() == Some(tournament_id.as_str()) {
+            return;
+        }
+        self.suggested = Some(tournament_id.clone());
+        if self.selected.as_deref() != Some(tournament_id.as_str()) {
+            self.dispatch(TourneyRead::Select { tournament_id }, cx);
         }
     }
 
@@ -311,6 +378,7 @@ impl TournamentsView {
     ) {
         self.page = SitePage::Events;
         self.list_visible = false;
+        self.settled = true;
         self.frame.select(&tournament_id, jump);
         self.dispatch(TourneyRead::Select { tournament_id }, cx);
         cx.notify();
@@ -434,12 +502,11 @@ impl TournamentsView {
                 ))
             });
         let access = self.site.render_access(window, cx);
-        // The tabs keep their width and the tools take the rest, wrapping among
-        // themselves on the right when a narrow window has no room for them.
-        let narrow = window.viewport_size().width <= px(900.);
+        // The tabs keep their width. Without room for the tools beside them the
+        // tools go on a line of their own, and only then wrap among themselves.
         div()
             .flex()
-            .when(narrow, |row| row.flex_wrap())
+            .flex_wrap()
             .items_end()
             .justify_between()
             .gap_x(px(4.))
@@ -453,7 +520,7 @@ impl TournamentsView {
                     .flex_wrap()
                     .items_center()
                     .justify_end()
-                    .min_w_0()
+                    .ml_auto()
                     .max_w_full()
                     .gap_x(px(7.))
                     .gap_y(colors.space(2))
@@ -463,60 +530,77 @@ impl TournamentsView {
                         |tools| tools.child(self.display_controls(detail.organiser, cx)),
                     )
                     .children(hosting_note)
-                    .children(access)
-                    .when(
-                        chrome.hosting.allowed
-                            || (account.proposals && account.oauth && chrome.hosting.logged_in),
-                        |tools| {
-                            let core = self.core.clone();
-                            let view = cx.weak_entity();
-                            let proposal_only = !chrome.hosting.allowed;
-                            let can_propose = account.proposals && account.oauth;
-                            tools.child(
-                                crate::controls::button("tourney-create")
-                                    .h(px(32.))
-                                    .icon(IconName::Plus)
-                                    .primary()
-                                    .label(t(if proposal_only {
-                                        "tournaments.form.proposeButton"
-                                    } else {
-                                        "tournaments.form.createTitle"
-                                    }))
-                                    .disabled(chrome.busy)
-                                    .on_click(move |_, window, cx| {
-                                        manage::open_create(
-                                            &core,
-                                            view.clone(),
-                                            proposal_only,
-                                            can_propose,
-                                            window,
-                                            cx,
-                                        )
-                                    }),
+                    // These stay together, so that no single icon is left on a
+                    // line of its own.
+                    .child(
+                        div()
+                            .flex()
+                            .flex_wrap()
+                            .items_center()
+                            .justify_end()
+                            .max_w_full()
+                            .gap_x(px(7.))
+                            .gap_y(colors.space(2))
+                            .children(access)
+                            .when(
+                                chrome.hosting.allowed
+                                    || (account.proposals
+                                        && account.oauth
+                                        && chrome.hosting.logged_in),
+                                |tools| {
+                                    let core = self.core.clone();
+                                    let view = cx.weak_entity();
+                                    let proposal_only = !chrome.hosting.allowed;
+                                    let can_propose = account.proposals && account.oauth;
+                                    tools.child(
+                                        crate::controls::button("tourney-create")
+                                            .h(px(32.))
+                                            .icon(IconName::Plus)
+                                            .primary()
+                                            .label(t(if proposal_only {
+                                                "tournaments.form.proposeButton"
+                                            } else {
+                                                "tournaments.form.createTitle"
+                                            }))
+                                            .disabled(chrome.busy)
+                                            .on_click(move |_, window, cx| {
+                                                manage::open_create(
+                                                    &core,
+                                                    view.clone(),
+                                                    proposal_only,
+                                                    can_propose,
+                                                    window,
+                                                    cx,
+                                                )
+                                            }),
+                                    )
+                                },
                             )
-                        },
-                    )
-                    .when(account.site_admin_account, |tools| {
-                        tools.child(
-                            crate::controls::button("tourney-stand-down")
-                                .h(px(32.))
-                                .disabled(chrome.busy)
-                                .label(t(if stand_down {
-                                    "tournaments.site.powersOff"
-                                } else {
-                                    "tournaments.site.powersOn"
-                                }))
-                                .tooltip(t(if stand_down {
-                                    "tournaments.site.powersOffTitle"
-                                } else {
-                                    "tournaments.site.powersOnTitle"
-                                }))
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    this.write_site(SiteWrite::StandDown { on: !stand_down }, cx)
-                                })),
-                        )
-                    })
-                    .child(website),
+                            .when(account.site_admin_account, |tools| {
+                                tools.child(
+                                    crate::controls::button("tourney-stand-down")
+                                        .h(px(32.))
+                                        .disabled(chrome.busy)
+                                        .label(t(if stand_down {
+                                            "tournaments.site.powersOff"
+                                        } else {
+                                            "tournaments.site.powersOn"
+                                        }))
+                                        .tooltip(t(if stand_down {
+                                            "tournaments.site.powersOffTitle"
+                                        } else {
+                                            "tournaments.site.powersOnTitle"
+                                        }))
+                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                            this.write_site(
+                                                SiteWrite::StandDown { on: !stand_down },
+                                                cx,
+                                            )
+                                        })),
+                                )
+                            })
+                            .child(website),
+                    ),
             )
     }
 
@@ -544,14 +628,17 @@ impl TournamentsView {
             .role(Role::Group)
             .aria_label(t("tournaments.display.title"))
             .flex()
-            .flex_wrap()
+            .max_w_full()
             .items_center()
             .gap(colors.space(2))
             .child(
                 div()
                     .flex()
+                    .flex_wrap()
+                    .min_w_0()
                     .items_center()
-                    .overflow_hidden()
+                    .gap(px(2.))
+                    .p(px(2.))
                     .border_1()
                     .border_color(colors.border_strong)
                     .rounded(colors.radius("md"))
@@ -587,16 +674,9 @@ impl TournamentsView {
                             Some(
                                 crate::controls::button(label)
                                     .ghost()
-                                    .h(px(30.))
+                                    .h(px(28.))
                                     .px(px(11.))
-                                    .rounded(px(0.))
-                                    .when(
-                                        action != HotkeyAction::PlayerView
-                                            && (organiser || action == HotkeyAction::Streamer),
-                                        |button| {
-                                            button.border_l_1().border_color(colors.border_strong)
-                                        },
-                                    )
+                                    .rounded(colors.radius("sm"))
                                     .accessibility_label(t(label))
                                     .child(
                                         div()
@@ -673,7 +753,18 @@ impl TournamentsView {
         );
         if !self.events.has_events() && !first && self.selected.is_none() {
             return div().when(matches!(chrome.status, TourneyLoadStatus::Ready), |node| {
-                node.child(state_line(t("tournaments.none"), &colors))
+                node.flex_1().flex().child(empty_state(
+                    "trophy",
+                    t("tournaments.none"),
+                    Some(
+                        crate::controls::button("tourney-reload")
+                            .h(px(32.))
+                            .icon(icon("refresh").size(px(14.)))
+                            .label(t("tournaments.refresh"))
+                            .on_click(cx.listener(|this, _, _, cx| this.load(cx))),
+                    ),
+                    &colors,
+                ))
             });
         }
         let show_list = !stacked || self.list_visible || self.selected.is_none();
@@ -714,7 +805,7 @@ impl TournamentsView {
 impl Render for TournamentsView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let colors = tokens(cx).clone();
-        let stacked = window.viewport_size().width <= SIDE_BY_SIDE_WIDTH;
+        let (workspace, catalogue_width, stacked) = panes(window, cx);
         if self.stacked != Some(stacked) {
             self.stacked = Some(stacked);
             self.events.remeasure();
@@ -746,9 +837,6 @@ impl Render for TournamentsView {
         let pending = self.pending_banners(&chrome.pending, cx);
         let body = if on_events {
             self.site.leave(window, cx);
-            let rail_width = crate::shell::rail_width(window, cx);
-            let workspace = window.viewport_size().width - px(rail_width + 56.);
-            let catalogue_width = (workspace * 0.3).clamp(px(320.), px(400.));
             let detail_width = workspace
                 - if stacked {
                     px(0.)
@@ -758,9 +846,10 @@ impl Render for TournamentsView {
             let layout = FrameLayout {
                 stacked_catalogue: stacked,
                 catalogue_width,
-                narrow_detail: detail_width - px(34.) < px(860.),
-                narrow_rules: detail_width - px(34.) <= px(520.),
-                narrow_hero: window.viewport_size().width <= px(1100.),
+                width: detail_width - px(42.),
+                narrow_detail: detail_width - px(42.) < px(860.),
+                narrow_rules: detail_width - px(42.) <= px(520.),
+                narrow_hero: detail_width < px(680.),
             };
             self.body(detail, &chrome, layout, cx).into_any_element()
         } else {
@@ -827,6 +916,31 @@ fn state_line(label: String, colors: &Tokens) -> Stateful<Div> {
         .bg(colors.surface)
         .text_color(colors.muted)
         .child(label)
+}
+
+/// A pane with nothing in it: one sentence in the middle, and what to do.
+fn empty_state(
+    picture: &'static str,
+    label: String,
+    action: Option<crate::controls::Button>,
+    colors: &Tokens,
+) -> Stateful<Div> {
+    div()
+        .id("tourney-empty")
+        .role(Role::Status)
+        .aria_label(label.clone())
+        .flex_1()
+        .min_h(px(240.))
+        .flex()
+        .flex_col()
+        .items_center()
+        .justify_center()
+        .gap(colors.space(3))
+        .p(colors.space(4))
+        .text_color(colors.muted)
+        .child(icon(picture).size(px(28.)).text_color(colors.subtle))
+        .child(div().text_center().child(label))
+        .children(action)
 }
 
 fn banner(text: String, color: Hsla, colors: &Tokens) -> Stateful<Div> {

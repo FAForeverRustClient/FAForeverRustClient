@@ -16,6 +16,20 @@ pub fn tab_key_target(event: &KeyDownEvent, index: usize, count: usize) -> Optio
     key_target(event.keystroke.key.as_str(), index, count)
 }
 
+/// The same for entries under one another, which up and down move between.
+pub fn list_key_target(event: &KeyDownEvent, index: usize, count: usize) -> Option<usize> {
+    if event.keystroke.modifiers.modified() {
+        return None;
+    }
+    let key = match event.keystroke.key.as_str() {
+        "up" => "left",
+        "down" => "right",
+        "left" | "right" => return None,
+        key => key,
+    };
+    key_target(key, index, count)
+}
+
 fn key_target(key: &str, index: usize, count: usize) -> Option<usize> {
     if count == 0 {
         return None;

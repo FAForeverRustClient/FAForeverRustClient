@@ -231,10 +231,10 @@ impl Render for SignUpDialog {
                 .gap(colors.space(1))
                 .child(
                     div()
-                        .text_size(px(11.))
-                        .font_weight(FontWeight(650.))
+                        .text_size(px(12.))
+                        .font_weight(FontWeight::SEMIBOLD)
                         .text_color(colors.muted)
-                        .child(label.to_uppercase()),
+                        .child(label.clone()),
                 )
                 .child(
                     Input::new(state)

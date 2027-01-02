@@ -497,20 +497,26 @@ impl SitePages {
             ))
             .child(field(
                 t("tournaments.seriesPage.type"),
-                actions(&colors).children(categories.into_iter().enumerate().map(
-                    |(index, category)| {
-                        button(
-                            ("tournament-series-category", index),
-                            t(category_key(category)),
-                        )
-                        .when(active_category == category, |button| button.primary())
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            if let Some(fields) = &mut this.series_fields {
-                                fields.category = category;
-                            }
-                            cx.notify();
-                        }))
+                actions(&colors).child(crate::views::settings::segmented_control(
+                    "tournament-series-category",
+                    t("tournaments.seriesPage.type"),
+                    categories
+                        .into_iter()
+                        .map(|category| (category, t(category_key(category))))
+                        .collect(),
+                    active_category,
+                    {
+                        let this = cx.weak_entity();
+                        move |category, _, cx: &mut App| {
+                            let _ = this.update(cx, |this, cx| {
+                                if let Some(fields) = &mut this.series_fields {
+                                    fields.category = category;
+                                }
+                                cx.notify();
+                            });
+                        }
                     },
+                    &colors,
                 )),
                 &colors,
             ))

@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 
 use faf_domain::state::tourney::{
     BracketKind, Competition, Prize, ProposalState, RatingGate, SeriesColour, Tourney,
-    TourneyCategory, TourneyStatus,
+    TourneyStatus,
 };
 use faf_domain::state::SettingsCommand;
 use gpui_kit::prelude::*;
@@ -13,7 +13,10 @@ use crate::core::Core;
 use crate::i18n::{t, t_args, t_count};
 use crate::theme::{icon, tokens, Tokens};
 
-use super::{chrome::count_chip, presentation as present, TournamentsView};
+use super::chrome::pending_text;
+use super::event_frame::Section;
+use super::membership::Membership;
+use super::{presentation as present, TournamentsView};
 
 const ARCHIVE_PAGE: usize = 50;
 const FOLDED_KEY: &str = "tournaments.foldedGroups";
@@ -21,26 +24,30 @@ const FOLDED_KEY: &str = "tournaments.foldedGroups";
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Group {
     Proposals,
-    MyDrafts,
-    Drafts,
+    /// What this account plays in, or has something to do in.
+    Mine,
     Ongoing,
     Upcoming,
+    MyDrafts,
+    Drafts,
     Past,
 }
 
 impl Group {
-    const ALL: [Self; 6] = [
+    const ALL: [Self; 7] = [
         Self::Proposals,
-        Self::MyDrafts,
-        Self::Drafts,
+        Self::Mine,
         Self::Ongoing,
         Self::Upcoming,
+        Self::MyDrafts,
+        Self::Drafts,
         Self::Past,
     ];
 
     fn title(self) -> &'static str {
         match self {
             Self::Proposals => "tournaments.proposal.listTitle",
+            Self::Mine => "tournaments.list.mine",
             Self::MyDrafts => "tournaments.list.drafts",
             Self::Drafts => "tournaments.list.otherDrafts",
             Self::Ongoing => "tournaments.list.ongoing",
@@ -49,7 +56,7 @@ impl Group {
         }
     }
 
-    fn of(event: &Tourney) -> Self {
+    fn of(event: &Tourney, mine: bool) -> Self {
         if !event.published {
             let proposal = event.proposal.as_ref();
             if proposal.is_some_and(|p| p.state == Some(ProposalState::Proposed) && p.can_decide) {
@@ -61,6 +68,8 @@ impl Group {
             }
         } else if event.abandoned || event.status == TourneyStatus::Finished {
             Self::Past
+        } else if mine {
+            Self::Mine
         } else if event.status == TourneyStatus::Signup {
             Self::Upcoming
         } else {
@@ -109,13 +118,22 @@ impl ProposalChip {
     }
 }
 
+/// Something in an event that waits on this account.
+#[derive(Clone, PartialEq, Eq)]
+struct Todo {
+    text: String,
+    section: Section,
+}
+
 /// The list service supplies counts and summary metadata. Keep only the card's facts.
 #[derive(Clone, PartialEq, Eq)]
 struct EventRow {
     id: String,
     name: String,
     group: Group,
-    category: TourneyCategory,
+    /// Whether this account is known to play in it.
+    member: bool,
+    todo: Option<Todo>,
     series: SeriesColour,
     competition: Competition,
     bracket: BracketKind,
@@ -126,24 +144,22 @@ struct EventRow {
     days: Vec<String>,
     imported: bool,
     player_count: i32,
-    min_teams: i32,
-    max_teams: i32,
     rating: RatingGate,
     prize: Option<Prize>,
     abandoned: bool,
     status: TourneyStatus,
     signup_opens: Option<u32>,
     signup_closes: Option<u32>,
-    created: Option<u32>,
 }
 
-impl From<&Tourney> for EventRow {
-    fn from(event: &Tourney) -> Self {
+impl EventRow {
+    fn new(event: &Tourney, member: bool, todo: Option<Todo>) -> Self {
         Self {
             id: event.id.clone(),
             name: event.name.clone(),
-            group: Group::of(event),
-            category: event.category,
+            group: Group::of(event, member || todo.is_some()),
+            member,
+            todo,
             series: event.series_colour,
             competition: event.competition,
             bracket: event.bracket_kind,
@@ -161,15 +177,12 @@ impl From<&Tourney> for EventRow {
                 .collect(),
             imported: event.imported,
             player_count: event.player_count,
-            min_teams: event.min_teams,
-            max_teams: event.max_teams,
             rating: event.rating.clone(),
             prize: event.prize,
             abandoned: event.abandoned,
             status: event.status,
             signup_opens: event.signup_opens_at,
             signup_closes: event.signup_closes_at,
-            created: event.created_at,
         }
     }
 }
@@ -185,6 +198,7 @@ enum Row {
 
 pub(super) struct EventList {
     state: ListState,
+    members: Membership,
     events: Vec<EventRow>,
     rows: Vec<Row>,
     show_past: bool,
@@ -207,6 +221,7 @@ impl EventList {
         });
         Self {
             state: ListState::new(0, ListAlignment::Top, px(192.)),
+            members: Membership::load(),
             events: Vec::new(),
             rows: Vec::new(),
             show_past: false,
@@ -221,13 +236,42 @@ impl EventList {
         !self.events.is_empty()
     }
 
-    pub(super) fn refresh(&mut self, core: &Core) -> Option<String> {
+    /// Whether the catalogue has a card for this event, and so shows what waits
+    /// in it without help.
+    pub(super) fn shows(&self, id: &str) -> bool {
+        self.events.iter().any(|event| event.id == id)
+    }
+
+    /// The event worth opening when none has been chosen yet: one that waits on
+    /// this account, one it plays in, one being played, then the signup that
+    /// closes first. Drafts and the archive are never opened unasked.
+    pub(super) fn suggestion(&self, now: u32) -> Option<String> {
+        self.events
+            .iter()
+            .filter_map(|event| Some((event.urgency(now)?, event)))
+            .min_by_key(|(order, _)| *order)
+            .map(|(_, event)| event.id.clone())
+    }
+
+    pub(super) fn refresh(&mut self, core: &Core, cx: &App) -> Option<String> {
+        self.members.sync(core, cx);
+        let members = &self.members;
         let (next, selection) = core.read(|state| {
+            let waiting = &state.tourney.site.pending.items;
             let events = state
                 .tourney
                 .events
                 .iter()
-                .map(EventRow::from)
+                .map(|event| {
+                    let todo = waiting
+                        .iter()
+                        .find(|item| item.tournament_id == event.id)
+                        .map(|item| Todo {
+                            text: pending_text(item),
+                            section: Section::from_pending(item),
+                        });
+                    EventRow::new(event, members.contains(&event.id), todo)
+                })
                 .collect::<Vec<_>>();
             (events, state.tourney.selected_id.clone())
         });
@@ -316,6 +360,9 @@ impl EventList {
                     next.push(Row::Note(group, "tournaments.proposal.listNote"));
                 } else if group == Group::Drafts {
                     next.push(Row::Note(group, "tournaments.list.otherDraftsNote"));
+                } else if group == Group::Mine {
+                    let now = super::unix_now();
+                    indices.sort_by_key(|&i| self.events[i].urgency(now));
                 }
                 next.extend(indices.into_iter().map(Row::Event));
             }
@@ -365,6 +412,7 @@ impl EventList {
             .w_full()
             .min_h_0(),
         )
+        .with_gutter()
     }
 
     pub(super) fn row(
@@ -380,7 +428,10 @@ impl EventList {
         };
         let element = match *row {
             Row::Group(group, count) => {
-                let caption = heading(t(group.title()), count, &colors);
+                let caption = heading(t(group.title()), count, &colors).when(
+                    !matches!(group, Group::MyDrafts | Group::Drafts | Group::Past),
+                    |caption| caption.text_color(colors.text),
+                );
                 match self.expanded(group) {
                     Some(expanded) => {
                         self.group_disclosure(group, expanded, index, caption, &colors, cx)
@@ -400,10 +451,18 @@ impl EventList {
                 count,
                 &colors,
             )
+            .text_size(px(12.))
+            .text_color(colors.muted)
             .into_any_element(),
-            Row::Event(event) => self.events[event]
-                .render(selected, now, &colors, cx)
-                .into_any_element(),
+            Row::Event(event) => {
+                let event = &self.events[event];
+                if event.compact() {
+                    event.archive_row(selected, &colors, cx)
+                } else {
+                    event.card(selected, now, &colors, cx)
+                }
+                .into_any_element()
+            }
             Row::More(year, count, total) => {
                 crate::controls::button(("tourney-archive-more", index))
                     .h(px(32.))
@@ -422,16 +481,16 @@ impl EventList {
         div()
             .w_full()
             .pt(match row {
-                Row::Group(..) if index > 0 => px(6.),
+                Row::Group(..) if index > 0 => px(26.),
                 Row::Year(..) if index > 0 && !matches!(self.rows[index - 1], Row::Group(..)) => {
                     px(10.)
                 }
                 _ => px(0.),
             })
-            .pb(if matches!(row, Row::Event(_)) {
-                px(6.)
-            } else {
-                colors.space(2)
+            .pb(match row {
+                Row::Event(event) if self.events[*event].compact() => px(2.),
+                Row::Event(_) => px(8.),
+                _ => px(10.),
             })
             .pr(px(10.))
             .child(element)
@@ -509,111 +568,139 @@ fn heading(label: String, count: usize, colors: &Tokens) -> Div {
         .flex()
         .items_center()
         .gap(colors.space(2))
-        .text_size(px(11.))
-        .text_color(colors.muted)
-        .font_weight(FontWeight(650.))
-        .child(label.to_uppercase())
-        .child(count_chip(count.to_string(), false, colors))
+        .text_size(px(14.))
+        .line_height(px(20.))
+        .font_weight(FontWeight::SEMIBOLD)
+        .child(label)
+        .child(
+            div()
+                .text_size(px(12.))
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(colors.subtle)
+                .child(count.to_string()),
+        )
 }
 
-fn row_tag(label: String, official: bool, colors: &Tokens) -> Div {
+/// A plain marker beside a row's status: a draft, somebody else's draft.
+fn row_tag(label: String, colors: &Tokens) -> Div {
     div()
-        .px(px(9.))
-        .py(px(2.))
-        .rounded(colors.radius("pill"))
+        .flex_none()
+        .px(px(6.))
+        .rounded(colors.radius("sm"))
         .border_1()
-        .border_color(if official {
-            colors.ok.opacity(0.4)
-        } else {
-            colors.border_strong
-        })
-        .when(official, |tag| tag.bg(colors.ok.opacity(0.14)))
-        .text_color(if official {
-            colors.color("ok-text")
-        } else {
-            colors.muted
-        })
+        .border_color(colors.border_strong)
+        .text_color(colors.muted)
         .text_size(px(11.))
-        .line_height(px(15.))
-        .font_weight(FontWeight(650.))
-        .child(label.to_uppercase())
+        .line_height(px(16.))
+        .font_weight(FontWeight::MEDIUM)
+        .child(label)
+}
+
+/// The day of an event as a calendar leaf: what a list of events is scanned
+/// by, in the same place on every card.
+fn date_leaf(at: Option<u32>, colors: &Tokens) -> Div {
+    let leaf = div()
+        .flex_none()
+        .w(px(52.))
+        .py(px(6.))
+        .flex()
+        .flex_col()
+        .items_center()
+        .justify_center()
+        .rounded(colors.radius("md"))
+        .bg(colors.text.opacity(0.05));
+    let Some(seconds) = at.map(i64::from) else {
+        return leaf
+            .min_h(px(60.))
+            .child(icon("calendar").size(px(18.)).text_color(colors.subtle));
+    };
+    let day = crate::datetime::local(seconds);
+    let small = || {
+        div()
+            .text_size(px(11.))
+            .line_height(px(14.))
+            .text_color(colors.muted)
+    };
+    leaf.child(
+        small()
+            .font_weight(FontWeight::SEMIBOLD)
+            .child(crate::datetime::month_short(day.month)),
+    )
+    .child(
+        div()
+            .text_size(px(20.))
+            .line_height(px(24.))
+            .font_weight(FontWeight::BOLD)
+            .text_color(colors.text)
+            .child(day.day.to_string()),
+    )
+    .child(small().child(crate::datetime::time(seconds)))
+}
+
+/// "You're in", the same mark wherever an event is listed or opened.
+pub(super) fn member_mark(label: String, colors: &Tokens) -> Div {
+    div()
+        .flex_none()
+        .flex()
+        .items_center()
+        .gap(px(4.))
+        .text_size(px(12.))
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(colors.color("ok-text"))
+        .child(
+            icon("check")
+                .size(px(13.))
+                .text_color(colors.color("ok-text")),
+        )
+        .child(label)
 }
 
 impl EventRow {
-    fn render(
-        &self,
-        selected: Option<&str>,
-        now: u32,
-        colors: &Tokens,
-        cx: &mut Context<TournamentsView>,
-    ) -> impl IntoElement {
-        let upcoming_signup = self.status == TourneyStatus::Signup
-            && !self.abandoned
-            && self.signup_opens.is_some_and(|moment| moment > now);
-        let closes = (self.status == TourneyStatus::Signup && !self.abandoned && !upcoming_signup)
-            .then(|| present::countdown(self.signup_closes, now))
-            .flatten();
-        let starts = (!self.abandoned
-            && matches!(
-                self.status,
-                TourneyStatus::Signup | TourneyStatus::Draft | TourneyStatus::Drafted
-            ))
-        .then(|| present::countdown(self.event_date, now))
-        .flatten();
-        let (status_key, tone) =
-            present::status(self.status, self.abandoned, upcoming_signup, colors);
-        let status = if closes.is_some() {
-            t(status_key)
-        } else if let Some(time) = self
-            .signup_opens
-            .filter(|_| upcoming_signup)
-            .and_then(|opens| present::countdown(Some(opens), now))
-        {
-            t_args("tournaments.list.signupsIn", &[("time", &time)])
-        } else if let Some(time) = starts {
-            t_args("tournaments.list.startsIn", &[("time", &time)])
-        } else {
-            t(status_key)
+    /// Drafts and the archive are lists to look something up in, so they take
+    /// one quiet row each. The cards are for what is on or coming.
+    fn compact(&self) -> bool {
+        matches!(self.group, Group::MyDrafts | Group::Drafts | Group::Past) && self.todo.is_none()
+    }
+
+    /// How soon an event matters to this account, soonest first: what waits on
+    /// it, what it plays in, what is being played, then open signups. `None`
+    /// for drafts and the archive.
+    fn urgency(&self, now: u32) -> Option<(u8, u32)> {
+        let running = self.status != TourneyStatus::Signup;
+        let rank = match self.group {
+            Group::Mine if self.todo.is_some() => 0,
+            Group::Mine if running => 1,
+            Group::Mine => 2,
+            Group::Ongoing => 3,
+            Group::Upcoming => 4,
+            _ => return None,
         };
-        let title = if self.name.is_empty() {
+        let next = self
+            .signup_closes
+            .filter(|closes| !running && *closes > now)
+            .or(self.event_date)
+            .unwrap_or(u32::MAX);
+        Some((rank, next))
+    }
+
+    fn title(&self) -> String {
+        if self.name.is_empty() {
             t("tournaments.untitled")
         } else {
             self.name.clone()
-        };
-        let dates = present::join_facts([
-            present::date(self.event_date, false),
-            if self.days.is_empty() {
-                String::new()
-            } else {
-                t_count("tournaments.list.dayCount", self.days.len() as i64)
-            },
-        ]);
-        let limits = present::join_facts([
-            if self.imported {
-                String::new()
-            } else {
-                t_count("tournaments.list.signedUp", i64::from(self.player_count))
-            },
-            present::field_limits(
-                self.competition == Competition::FreeForAll || self.team_size == 1,
-                self.min_teams,
-                self.max_teams,
-            ),
-        ]);
-        let rating = present::rating_line(&self.rating);
-        let progress = self
-            .signup_opens
-            .or(self.created)
-            .zip(self.signup_closes)
-            .and_then(|(from, until)| {
-                let span = until.checked_sub(from)?;
-                (span != 0).then(|| now.saturating_sub(from).min(span) as f32 / span as f32)
-            });
+        }
+    }
+
+    /// The part every row shares: the whole of it opens the event.
+    fn frame(
+        &self,
+        selected: Option<&str>,
+        described: String,
+        colors: &Tokens,
+        cx: &mut Context<TournamentsView>,
+    ) -> Stateful<Div> {
         let selection = selected == Some(self.id.as_str());
-        let hover = colors.surface_hover;
-        let border = colors.border_strong;
         let accent = colors.accent;
-        let edge = present::series_tone(self.series, colors.warn, colors);
         let id = self.id.clone();
         let key_id = id.clone();
         let accessible_id = id.clone();
@@ -621,22 +708,14 @@ impl EventRow {
         div()
             .id(SharedString::from(format!("tourney-event-{}", self.id)))
             .role(Role::Button)
-            .aria_label(title.clone())
+            .aria_label(format!("{}, {described}", self.title()))
             .aria_selected(selection)
             .focusable()
             .tab_stop(true)
             .w_full()
             .relative()
             .overflow_hidden()
-            .rounded(colors.radius("lg"))
             .border_1()
-            .border_color(if selection { border } else { colors.border })
-            .bg(if selection {
-                colors.surface_raised
-            } else {
-                colors.surface
-            })
-            .hover(move |style| style.bg(hover).border_color(border))
             .focus_visible(move |style| style.border_color(accent))
             .cursor_pointer()
             .on_click(cx.listener(move |this, _, window, cx| {
@@ -656,6 +735,152 @@ impl EventRow {
                     this.select_event(accessible_id.clone(), None, window, cx)
                 });
             })
+    }
+
+    /// An event of the archive: its name and one line, no card. Hundreds of
+    /// them are there to be scanned.
+    fn archive_row(
+        &self,
+        selected: Option<&str>,
+        colors: &Tokens,
+        cx: &mut Context<TournamentsView>,
+    ) -> Stateful<Div> {
+        let selection = selected == Some(self.id.as_str());
+        let hover = colors.surface_hover;
+        let outcome = if self.abandoned {
+            t("tournaments.list.abandoned")
+        } else if self.imported || (self.draft.is_some() && self.player_count == 0) {
+            String::new()
+        } else {
+            t_count("tournaments.list.entrants", i64::from(self.player_count))
+        };
+        let line = present::join_facts([
+            present::date(self.event_date, false),
+            present::format_line(self.competition, self.team_size, self.bracket),
+            outcome,
+            self.proposal
+                .as_ref()
+                .map(|chip| chip.text(super::unix_now()))
+                .unwrap_or_default(),
+        ]);
+        self.frame(selected, line.clone(), colors, cx)
+            .rounded(colors.radius("md"))
+            .border_color(if selection {
+                colors.border_strong
+            } else {
+                colors.border.opacity(0.)
+            })
+            .when(selection, |row| row.bg(colors.surface_raised))
+            .hover(move |style| style.bg(hover))
+            .px(colors.space(3))
+            .py(px(7.))
+            .flex()
+            .items_center()
+            .gap(colors.space(3))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .child(
+                        div()
+                            .truncate()
+                            .text_size(px(13.))
+                            .line_height(px(18.))
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(if self.abandoned {
+                                colors.muted
+                            } else {
+                                colors.text
+                            })
+                            .child(self.title()),
+                    )
+                    .child(
+                        div()
+                            .truncate()
+                            .text_size(px(12.))
+                            .line_height(px(17.))
+                            .text_color(colors.muted)
+                            .child(line),
+                    ),
+            )
+            .when(self.member, |row| {
+                row.child(member_mark(t("tournaments.list.played"), colors))
+            })
+    }
+
+    /// An event that is on or coming: its day and its name lead, the prize
+    /// stands out, where it stands comes under the name, and one quiet line
+    /// says how it is played. Everything else is on the event's own page.
+    fn card(
+        &self,
+        selected: Option<&str>,
+        now: u32,
+        colors: &Tokens,
+        cx: &mut Context<TournamentsView>,
+    ) -> Stateful<Div> {
+        let selection = selected == Some(self.id.as_str());
+        let upcoming_signup = self.status == TourneyStatus::Signup
+            && !self.abandoned
+            && self.signup_opens.is_some_and(|moment| moment > now);
+        let closes = (self.status == TourneyStatus::Signup && !self.abandoned && !upcoming_signup)
+            .then(|| present::countdown_short(self.signup_closes, now))
+            .flatten();
+        let starts = (!self.abandoned
+            && matches!(
+                self.status,
+                TourneyStatus::Signup | TourneyStatus::Draft | TourneyStatus::Drafted
+            ))
+        .then(|| present::countdown_short(self.event_date, now))
+        .flatten();
+        let (status_key, tone) =
+            present::status(self.status, self.abandoned, upcoming_signup, colors);
+        let opens = self
+            .signup_opens
+            .filter(|_| upcoming_signup)
+            .and_then(|opens| present::countdown_short(Some(opens), now));
+        let status = match &opens {
+            Some(time) => t_args("tournaments.list.signupsIn", &[("time", time)]),
+            None => t(status_key),
+        };
+        // The one clock that matters next: until signups close while they are
+        // open, otherwise until the event starts.
+        let clock = match (&closes, &starts) {
+            (Some(time), _) => Some(t_args("tournaments.list.closesShort", &[("time", time)])),
+            (None, Some(time)) if opens.is_none() => {
+                Some(t_args("tournaments.list.startsIn", &[("time", time)]))
+            }
+            _ => None,
+        };
+        let field = if self.imported {
+            String::new()
+        } else {
+            t_count("tournaments.list.signedUp", i64::from(self.player_count))
+        };
+        let meta = present::join_facts([
+            present::format_line(self.competition, self.team_size, self.bracket),
+            field,
+            present::rating_line(&self.rating),
+        ]);
+        let described = present::join_facts([
+            status.clone(),
+            present::moment(self.event_date, now),
+            if self.days.len() > 1 {
+                t_count("tournaments.list.dayCount", self.days.len() as i64)
+            } else {
+                String::new()
+            },
+        ]);
+        let (hover, border) = (colors.surface_hover, colors.border_strong);
+        let edge = present::series_tone(self.series, colors.accent, colors);
+        self.frame(selected, described, colors, cx)
+            .rounded(colors.radius("lg"))
+            .border_color(if selection { border } else { colors.border })
+            .bg(if selection {
+                colors.surface_raised
+            } else {
+                colors.surface
+            })
+            .hover(move |style| style.bg(hover).border_color(border))
             .when(selection, |card| {
                 // The series colour on the left edge (`.tournament-row::before`).
                 // The browser clips that 3 px bar to the card's rounded
@@ -680,133 +905,194 @@ impl EventRow {
                     .w_full()
                     .min_w_0()
                     .flex()
-                    .flex_col()
-                    .gap(colors.space(2))
-                    .px(colors.space(4))
-                    .pt(px(14.))
-                    .pb(colors.space(3))
+                    .items_center()
+                    .gap(px(14.))
+                    .p(px(14.))
+                    .child(date_leaf(self.event_date, colors))
                     .child(
                         div()
-                            .flex()
-                            .flex_wrap()
-                            .gap(px(6.))
-                            .child(row_tag(
-                                t(present::category_key(self.category)),
-                                self.category == TourneyCategory::Official,
-                                colors,
-                            ))
-                            .child(row_tag(
-                                present::kind(self.competition, self.team_size, self.bracket),
-                                false,
-                                colors,
-                            ))
-                            .children(self.draft.map(|key| {
-                                let hint = t(if key == "tournaments.list.draftBadge" {
-                                    "tournaments.list.draftTitle"
-                                } else {
-                                    "tournaments.list.viewOnlyTitle"
-                                });
-                                row_tag(t(key), false, colors)
-                                    .id(SharedString::from(format!(
-                                        "tourney-row-draft-{}",
-                                        self.id
-                                    )))
-                                    .tooltip(move |window, cx| {
-                                        gpui_kit::component::tooltip::Tooltip::new(hint.clone())
-                                            .build(window, cx)
-                                    })
-                            }))
-                            .children(
-                                self.proposal.as_ref().map(|chip| {
-                                    present::badge(chip.text(now), colors.warn, colors)
-                                }),
-                            ),
-                    )
-                    .child(
-                        div()
-                            .text_color(colors.text)
-                            .text_size(px(16.))
-                            .line_height(px(20.))
-                            .font_weight(FontWeight::BOLD)
-                            .child(title),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .gap(colors.space(3))
+                            .flex_1()
+                            .min_w_0()
                             .child(
                                 div()
                                     .flex()
-                                    .flex_col()
-                                    .min_w_0()
-                                    .flex_1()
-                                    .gap(px(3.))
+                                    .items_start()
+                                    .gap(colors.space(3))
+                                    .child(
+                                        div()
+                                            .flex_1()
+                                            .min_w_0()
+                                            .line_clamp(2)
+                                            .text_color(colors.text)
+                                            .text_size(px(16.))
+                                            .line_height(px(21.))
+                                            .font_weight(FontWeight::SEMIBOLD)
+                                            .child(self.title()),
+                                    )
+                                    .children(self.prize.map(|prize| {
+                                        div()
+                                            .flex_none()
+                                            .text_size(px(16.))
+                                            .line_height(px(21.))
+                                            .font_weight(FontWeight::BOLD)
+                                            .text_color(colors.color("league-gold"))
+                                            .child(present::prize_text(prize))
+                                    })),
+                            )
+                            .child(
+                                div()
+                                    .mt(px(6.))
+                                    .flex()
+                                    .flex_wrap()
+                                    .items_center()
+                                    .gap_x(colors.space(2))
+                                    .gap_y(px(2.))
+                                    .min_h(px(18.))
+                                    .child(present::status_dot(
+                                        status,
+                                        tone,
+                                        self.status == TourneyStatus::Running && !self.abandoned,
+                                    ))
+                                    .child(div().flex_1())
+                                    .children(self.draft.map(|key| {
+                                        let hint = t(if key == "tournaments.list.draftBadge" {
+                                            "tournaments.list.draftTitle"
+                                        } else {
+                                            "tournaments.list.viewOnlyTitle"
+                                        });
+                                        row_tag(t(key), colors)
+                                            .id(SharedString::from(format!(
+                                                "tourney-row-draft-{}",
+                                                self.id
+                                            )))
+                                            .tooltip(move |window, cx| {
+                                                gpui_kit::component::tooltip::Tooltip::new(
+                                                    hint.clone(),
+                                                )
+                                                .build(window, cx)
+                                            })
+                                    }))
+                                    // Under "My tournaments" the heading
+                                    // has said it for every row.
+                                    .when(self.member && self.group != Group::Mine, |row| {
+                                        row.child(member_mark(t("tournaments.next.in"), colors))
+                                    }),
+                            )
+                            .child(
+                                div()
+                                    .mt(px(3.))
+                                    .truncate()
                                     .text_size(px(12.))
                                     .line_height(px(17.))
                                     .text_color(colors.muted)
-                                    .child(dates)
-                                    .when(!limits.is_empty(), |node| {
-                                        node.child(div().text_color(colors.subtle).child(limits))
-                                    })
-                                    .when(!rating.is_empty(), |node| {
-                                        node.child(div().text_color(colors.subtle).child(rating))
-                                    }),
+                                    .child(meta),
                             )
-                            .children(self.prize.map(|prize| {
+                            .children(self.proposal.as_ref().map(|chip| {
                                 div()
-                                    .flex_none()
-                                    .flex()
-                                    .items_center()
-                                    .pl(colors.space(3))
-                                    .border_l_1()
-                                    .border_color(colors.border)
-                                    .text_size(px(17.))
-                                    .font_weight(FontWeight::BOLD)
-                                    .text_color(colors.color("warn-text"))
-                                    .child(present::prize_text(prize))
-                            })),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .flex_wrap()
-                            .items_center()
-                            .justify_between()
-                            .gap(px(6.))
-                            .pt(px(10.))
-                            .border_t_1()
-                            .border_color(colors.border)
-                            .child(present::status_dot(
-                                status,
-                                tone,
-                                self.status == TourneyStatus::Running && !self.abandoned,
-                                colors,
-                            ))
-                            .children(closes.as_ref().map(|time| {
-                                div()
-                                    .flex()
-                                    .flex_col()
-                                    .gap(px(5.))
+                                    .mt(px(6.))
                                     .text_size(px(12.))
-                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .line_height(px(17.))
                                     .text_color(colors.color("warn-text"))
-                                    .child(t_args("tournaments.list.closesIn", &[("time", time)]))
-                                    .children(progress.map(|progress| {
-                                        div()
-                                            .h(px(3.))
-                                            .w_full()
-                                            .rounded_full()
-                                            .bg(colors.border)
-                                            .child(
-                                                div()
-                                                    .h_full()
-                                                    .w(relative(progress))
-                                                    .rounded_full()
-                                                    .bg(colors.warn),
-                                            )
-                                    }))
+                                    .child(chip.text(now))
                             })),
                     ),
             )
+            // The clock has the foot of the card to itself: it is what a list
+            // of coming events is scanned for.
+            .children(clock.map(|clock| {
+                div()
+                    .relative()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .gap(colors.space(2))
+                    .min_h(px(38.))
+                    .px(px(14.))
+                    .py(px(6.))
+                    .border_t_1()
+                    .border_color(colors.border_strong)
+                    .text_size(px(14.))
+                    .line_height(px(20.))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(colors.text)
+                    .child(
+                        icon("clock")
+                            .size(px(15.))
+                            .flex_none()
+                            .text_color(colors.accent),
+                    )
+                    .child(clock)
+            }))
+            .children(
+                self.todo
+                    .as_ref()
+                    .map(|todo| self.todo_row(todo, colors, cx)),
+            )
+    }
+
+    /// What the event waits on this account for. It opens the event where that
+    /// is done; the rest of the card opens its overview.
+    fn todo_row(
+        &self,
+        todo: &Todo,
+        colors: &Tokens,
+        cx: &mut Context<TournamentsView>,
+    ) -> Stateful<Div> {
+        let warn = colors.color("warn-text");
+        let hover = colors.warn.opacity(0.16);
+        let (id, section) = (self.id.clone(), todo.section);
+        let key_id = id.clone();
+        let accessible_id = id.clone();
+        let weak = cx.weak_entity();
+        div()
+            .id(SharedString::from(format!("tourney-todo-{}", self.id)))
+            .role(Role::Button)
+            .aria_label(todo.text.clone())
+            .focusable()
+            .tab_stop(true)
+            .relative()
+            .flex()
+            .items_center()
+            .gap(colors.space(2))
+            .min_h(px(36.))
+            .px(colors.space(4))
+            .py(px(6.))
+            .border_t_1()
+            .border_color(colors.warn.opacity(0.3))
+            // GPUI clips to the card's rectangle, not to its corners.
+            .rounded_b(colors.radius("lg") - px(1.))
+            .bg(colors.warn.opacity(0.09))
+            .hover(move |style| style.bg(hover))
+            .focus_visible(move |style| style.bg(hover))
+            .text_size(px(13.))
+            .line_height(px(18.))
+            .font_weight(FontWeight::MEDIUM)
+            .text_color(colors.text)
+            .child(icon("alert").size(px(15.)).flex_none().text_color(warn))
+            .child(div().flex_1().min_w_0().child(todo.text.clone()))
+            .child(
+                icon("chevronRight")
+                    .size(px(14.))
+                    .flex_none()
+                    .text_color(colors.muted),
+            )
+            .on_click(cx.listener(move |this, _, window, cx| {
+                this.select_event(id.clone(), Some(section), window, cx);
+                cx.stop_propagation();
+            }))
+            .on_key_down(cx.listener(move |this, event: &KeyDownEvent, window, cx| {
+                if !event.is_held
+                    && !event.keystroke.modifiers.modified()
+                    && matches!(event.keystroke.key.as_str(), "enter" | "space")
+                {
+                    this.select_event(key_id.clone(), Some(section), window, cx);
+                    cx.stop_propagation();
+                }
+            }))
+            .on_a11y_action(AccessibleAction::Click, move |_, window, cx| {
+                let _ = weak.update(cx, |this, cx| {
+                    this.select_event(accessible_id.clone(), Some(section), window, cx)
+                });
+            })
     }
 }

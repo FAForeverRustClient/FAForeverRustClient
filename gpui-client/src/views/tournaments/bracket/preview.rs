@@ -266,7 +266,7 @@ pub(super) fn render(
 ) -> Div {
     let colors = d.colors;
     if event.imported {
-        return panel(colors).child(muted(t("tournaments.bracket.notDrawn"), colors));
+        return page_panel(colors).child(muted(t("tournaments.bracket.notDrawn"), colors));
     }
     let count = preview_count(event);
     let Projection {
@@ -280,8 +280,12 @@ pub(super) fn render(
         t("tournaments.preview.uncapped")
     };
     let mut body = stack(colors).child(
-        panel(colors)
-            .child(heading("bracket-preview", t("tournaments.preview.title")))
+        page_panel(colors)
+            .child(panel_label(
+                "bracket-preview",
+                t("tournaments.preview.title"),
+                colors,
+            ))
             .child(muted(
                 t_args("tournaments.preview.note", &[("cap", &cap)]),
                 colors,
@@ -290,25 +294,32 @@ pub(super) fn render(
     if winners.is_empty() {
         body = body.child(muted(t("tournaments.preview.notEnough"), colors));
     }
+    let column_width =
+        elimination::column_width(organiser, winners.len().max(losers.len()), d.width);
     let third = third.map(|(bo, card)| {
         let title = t("tournaments.bracket.colThirdPlace");
-        stack(colors)
-            .gap(colors.space(1))
-            .child(heading("preview-third", title.clone()))
-            .child(pools::round_tools(
-                event,
-                (BracketSide::ThirdPlace, winners.len() as i32),
-                &title,
-                bo,
-                state,
-                d,
-                organiser,
-            ))
-            .child(card.render(
-                elimination::card_width(elimination::column_width(organiser), 1),
-                colors,
-                cx,
-            ))
+        (
+            actions(colors)
+                .w_full()
+                .flex_nowrap()
+                .child(
+                    heading("preview-third", title.clone())
+                        .min_w_0()
+                        .flex_1()
+                        .truncate()
+                        .text_size(px(13.)),
+                )
+                .child(pools::round_tools(
+                    event,
+                    (BracketSide::ThirdPlace, winners.len() as i32),
+                    &title,
+                    bo,
+                    state,
+                    d,
+                    organiser,
+                )),
+            card.render(elimination::card_width(column_width, 1), colors, cx),
+        )
     });
     let double = event.bracket_kind == BracketKind::Double;
     for (index, (mut side, extra)) in [(winners, third), (losers, None)].into_iter().enumerate() {
@@ -343,11 +354,11 @@ pub(super) fn render(
                 .flex_nowrap()
                 .gap(colors.space(1))
                 .child(
-                    heading("preview-column", label.to_uppercase())
+                    heading("preview-column", label.clone())
                         .min_w_0()
                         .flex_1()
                         .truncate()
-                        .text_size(px(11.)),
+                        .text_size(px(13.)),
                 );
             if organiser && event.per_round_bo {
                 header = header.child(pools::best_of(
@@ -381,10 +392,10 @@ pub(super) fn render(
             cards.push(column.cards);
         }
         body = body
-            .children(double.then(|| heading(heading_key, t(heading_key))))
+            .children(double.then(|| heading(heading_key, t(heading_key)).text_size(px(16.))))
             .child(elimination::board(
                 format!("preview-{index}"),
-                elimination::column_width(organiser),
+                column_width,
                 headers,
                 cards,
                 pitch,

@@ -1,0 +1,4 @@
+- The "Pathing and reclaim" window of a map uses the map editor's colours: green where the chosen units can go, yellow where they can go but nothing can be built, red where they cannot go. Starts are numbered, ground outside the playable area is black, and a legend explains every mark.
+- Point at a line in the legend to highlight its ground on the map. Rest the pointer on the map to see which line belongs to that place.
+- The reclaim view shows where mass lies as a heat map from violet to yellow. Drag a box on the map to see how much mass and energy is in it.
+- The reclaim view counts the wrecks a map places, and can show wrecks, trees and rocks on their own.

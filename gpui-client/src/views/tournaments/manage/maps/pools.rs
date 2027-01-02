@@ -1,5 +1,5 @@
 use faf_domain::state::tourney::*;
-use gpui_kit::component::{Disableable, Selectable};
+use gpui_kit::component::Disableable;
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 
@@ -431,25 +431,43 @@ pub(super) fn assignments(panel: &Manage<'_>) -> Div {
             .map(|pool| pool.id.as_str());
         row(colors, title.clone())
             .id(SharedString::from(format!("assign-{}", round.key)))
-            .children(event.map_pools.iter().map(|pool| {
-                let selected = held == Some(&pool.id);
-                panel
-                    .write_named(
-                        format!("assign-{}-{}", round.key, pool.id),
-                        pool.name.clone(),
-                        TourneyWrite::AssignPool {
-                            tournament_id: event.id.clone(),
-                            round_key: round.key.clone(),
-                            pool_id: if selected {
-                                String::new()
-                            } else {
-                                pool.id.clone()
-                            },
-                        },
-                    )
-                    .selected(selected)
-                    .toggled(selected)
-            }))
+            .child({
+                // The pool in force, pressed again, is taken off the round.
+                let held = event
+                    .map_pools
+                    .iter()
+                    .position(|pool| held == Some(pool.id.as_str()));
+                let ids: Vec<_> = event.map_pools.iter().map(|pool| pool.id.clone()).collect();
+                let core = panel.core.clone();
+                let tournament_id = event.id.clone();
+                let round_key = round.key.clone();
+                crate::views::settings::segmented_control(
+                    "assign-pool",
+                    title.clone(),
+                    event
+                        .map_pools
+                        .iter()
+                        .enumerate()
+                        .map(|(index, pool)| (Some(index), pool.name.clone()))
+                        .collect(),
+                    held,
+                    move |index: Option<usize>, _, cx: &mut App| {
+                        if core.read(cx).read(|state| state.tourney.pending.is_some()) {
+                            return;
+                        }
+                        let pool_id = index
+                            .filter(|_| index != held)
+                            .and_then(|index| ids.get(index).cloned())
+                            .unwrap_or_default();
+                        core.read(cx).dispatch(TourneyWrite::AssignPool {
+                            tournament_id: tournament_id.clone(),
+                            round_key: round_key.clone(),
+                            pool_id,
+                        });
+                    },
+                    colors,
+                )
+            })
             .when(event.map_pools.len() > 1, |row| {
                 row.child(combine(panel, title))
             })
