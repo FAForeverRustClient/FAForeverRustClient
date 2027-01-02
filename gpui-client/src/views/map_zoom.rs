@@ -150,7 +150,10 @@ pub(in crate::views) struct ZoomState {
     label: String,
     zoom: Zoom,
     viewport: Rc<Cell<Bounds<Pixels>>>,
-    drag: Option<Point<Pixels>>,
+    /// The button that drags the picture, and where it last was.
+    drag: Option<(MouseButton, Point<Pixels>)>,
+    /// Whether the left button draws on the picture instead of dragging it.
+    drawn_on: bool,
     focus: FocusHandle,
     copied: Copied,
 }
@@ -162,6 +165,7 @@ impl ZoomState {
             zoom: NO_ZOOM,
             viewport: Rc::new(Cell::new(Bounds::default())),
             drag: None,
+            drawn_on: false,
             focus: cx.focus_handle(),
             copied: Copied::Idle,
         }
@@ -174,6 +178,11 @@ impl ZoomState {
             self.zoom = NO_ZOOM;
             self.copied = Copied::Idle;
         }
+    }
+
+    /// Leave the left button to the picture. The right one still drags it.
+    pub fn draw_on(&mut self, drawn_on: bool) {
+        self.drawn_on = drawn_on;
     }
 
     fn size(&self) -> Size<f32> {
@@ -243,6 +252,7 @@ pub(in crate::views) fn zoomable(
     let zoom = current.zoom;
     let zoomed = zoom.scale > MIN_SCALE;
     let dragging = current.drag.is_some();
+    let drawn_on = current.drawn_on;
     let label = current.label.clone();
     let copied = current.copied;
     let focus = current.focus.clone();
@@ -260,6 +270,8 @@ pub(in crate::views) fn zoomable(
     let wheel = state.downgrade();
     let down = state.downgrade();
     let moved = state.downgrade();
+    let right = state.downgrade();
+    let right_up = state.downgrade();
     let up = state.downgrade();
     let up_out = state.downgrade();
     let keys = state.downgrade();
@@ -284,6 +296,9 @@ pub(in crate::views) fn zoomable(
             } else {
                 CursorStyle::OpenHand
             })
+        })
+        .when(drawn_on && !dragging, |node| {
+            node.cursor(CursorStyle::Crosshair)
         })
         .child(
             canvas(move |bounds, _, _| viewport.set(bounds), |_, _, _, _| {})
@@ -347,24 +362,38 @@ pub(in crate::views) fn zoomable(
                         state.size(),
                     );
                     state.drag = None;
-                } else if state.zoom.scale > MIN_SCALE {
-                    state.drag = Some(event.position);
+                } else if state.zoom.scale > MIN_SCALE && !state.drawn_on {
+                    state.drag = Some((MouseButton::Left, event.position));
                 }
+                cx.notify();
+            });
+        })
+        .on_mouse_down(MouseButton::Right, move |event, _, cx| {
+            let _ = right.update(cx, |state, cx| {
+                if state.zoom.scale > MIN_SCALE {
+                    state.drag = Some((MouseButton::Right, event.position));
+                    cx.notify();
+                }
+            });
+        })
+        .on_mouse_up(MouseButton::Right, move |_, _, cx| {
+            let _ = right_up.update(cx, |state, cx| {
+                state.drag = None;
                 cx.notify();
             });
         })
         .on_mouse_move(move |event, _, cx| {
             let _ = moved.update(cx, |state, cx| {
-                let Some(last) = state.drag else {
+                let Some((button, last)) = state.drag else {
                     return;
                 };
-                if event.pressed_button != Some(MouseButton::Left) {
+                if event.pressed_button != Some(button) {
                     state.drag = None;
                     cx.notify();
                     return;
                 }
                 let delta = event.position - last;
-                state.drag = Some(event.position);
+                state.drag = Some((button, event.position));
                 state.pan(f32::from(delta.x), f32::from(delta.y));
                 cx.notify();
             });
